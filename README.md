@@ -28,24 +28,44 @@ This repository holds the port itself. The rest are git submodules, each with it
   game's executable; `make app APP_ICON=picture.png` uses a picture of yours instead and needs no `lief`).
 - Your own copy of the game for PC, version 1.4.0.525, from GOG (the Steam release is untested).
 
-## Build
+## Install
 
-```
-git clone https://github.com/bmbowdish/fnv-mac && cd fnv-mac
-git submodule update --init framework extension
-git -C framework submodule update --init --recursive third_party/dxvk third_party/dxbc-spirv third_party/spirv-cross
-make gen  GAME_DIR="/path/to/Fallout New Vegas"   # translate the executable and its DLLs to C
-make boot GAME_DIR="/path/to/Fallout New Vegas"   # build build/FalloutNV
-make app  GAME_DIR="/path/to/Fallout New Vegas"   # build build/Fallout New Vegas.app
-```
+There is no download of the finished app: it contains code translated from the game's executable, so each person
+builds it from their own copy of the game.
 
-`GAME_DIR` is the game folder (the one with `FalloutNV.exe` and `Data`); it can also be set in a `local.mk` file. A
-dev build looks for the game there; an app looks next to itself, or where `FNV_GAME_DIR` points. Run `make gen`
-again after changing `hooks.txt`, `patches.txt`, `native.txt` or the function lists. Settings and saves go to
-`~/Library/Application Support/fnv-recomp` (`My Games/FalloutNV` inside it, as on Windows).
+1. Get the game's folder onto the Mac. It is the folder with `FalloutNV.exe` and `Data` in it, from an installed
+   GOG copy (installed on a Windows PC and copied over, or unpacked from the GOG installer on the Mac). The port
+   only reads it; saves and settings are kept elsewhere.
+2. Install the Xcode command line tools (`xcode-select --install`) and the two Python packages
+   (`python3 -m pip install capstone lief`).
+3. Build the app:
 
-The second line fetches what the framework's Direct3D 9 on Metal backend is compiled against (DXVK's Windows and
-DirectX headers, and the two shader translation libraries).
+   ```
+   git clone https://github.com/bmbowdish/fnv-mac && cd fnv-mac
+   git submodule update --init framework extension
+   git -C framework submodule update --init --recursive third_party/dxvk third_party/dxbc-spirv third_party/spirv-cross
+   make gen  GAME_DIR="/path/to/Fallout New Vegas"   # translate the executable and its DLLs to C
+   make boot GAME_DIR="/path/to/Fallout New Vegas"   # build build/FalloutNV
+   make app  GAME_DIR="/path/to/Fallout New Vegas"   # build build/Fallout New Vegas.app
+   ```
+
+   The first build takes a while: the whole game is translated and compiled.
+4. Move `build/Fallout New Vegas.app` wherever you like (`Applications`, for one) and open it. The first time, it
+   asks for the game folder and remembers it. Because the app is built on your Mac and not notarized, macOS may ask
+   you to confirm opening it (right-click the app, Open).
+5. For mods, build [FNV Mod Manager](https://github.com/bmbowdish/fnv-mac-mod-manager) and put it in `Applications`
+   or next to the game's app. The **Mods…** button in the settings window opens it.
+
+## Build notes
+
+`GAME_DIR` is the game folder; it can also be set in a `local.mk` file. The game folder is looked for, in order:
+where `FNV_GAME_DIR` points, the folder chosen before, the folders above the program, the build's `GAME_DIR`, and
+then a folder panel asks. Run `make gen` again after changing `hooks.txt`, `patches.txt`, `native.txt` or the
+function lists. Settings and saves go to `~/Library/Application Support/fnv-recomp` (`My Games/FalloutNV` inside it,
+as on Windows).
+
+The second `git` line fetches what the framework's Direct3D 9 on Metal backend is compiled against (DXVK's Windows
+and DirectX headers, and the two shader translation libraries).
 
 Without the `extension/` submodule the port builds with no script extension. The `decomp/` submodule is only needed
 to remake `funcs.txt` (`make funcs`).
@@ -53,7 +73,8 @@ to remake `funcs.txt` (`make funcs`).
 ## Running
 
 A settings window (the counterpart of the Windows launcher's Options) opens at start and writes the same INI files
-the Windows launcher does.
+the Windows launcher does. Its **Mods…** button opens FNV Mod Manager, a separate app, which installs mods and holds
+the load order.
 
 | Setting | |
 |---|---|
