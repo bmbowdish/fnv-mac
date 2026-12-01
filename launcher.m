@@ -187,11 +187,13 @@ static void offer_copy_at_start(void) {
     }
 }
 
-// The Saves tab: the saves in My Games/FalloutNV/Saves, newest first, with what each one's header says (FNV's .fos:
+// The Saves tab: save folders on the left (the port's userdata, Application Support, and folders the player adds,
+// kept in the port's preferences as FNVSaveFolders), the saves in the chosen one on the right, newest first, with what
+// each one's header says (FNV's .fos:
 // "FO3SAVEGAME", header size, version, then fields between '|': the language (64 bytes), screenshot width, height,
 // save number, player name, karma title, level, location, play time, each string a 16-bit length then the text; the
-// screenshot, RGB, starts 15 + header size bytes in). Show in Finder, back up and move to the Trash, each save with its
-// co-saves (.fme, .nvse, a .bak).
+// screenshot, RGB, starts 15 + header size bytes in). Copy or move saves to another folder, show them in Finder or
+// move them to the Trash, each save with its co-saves (.fme, .nvse, a .bak).
 @interface FNVSave : NSObject
 @property NSString *path, *stem, *name, *karma, *location, *played;
 @property int level, shotW, shotH;
@@ -199,9 +201,12 @@ static void offer_copy_at_start(void) {
 @property NSDate *date;
 @end
 @interface FNVSaves : NSObject <NSTableViewDataSource, NSTableViewDelegate>
-@property NSTableView *table;
+@property NSTableView *places, *table;
 @property NSImageView *preview;
 @property NSTextField *info;
+@property NSPopUpButton *sendCopy, *sendMove;
+@property NSButton *removePlace;
+@property NSArray<NSDictionary<NSString *, NSString *> *> *placeList;   // title, path, added (user folders)
 @property NSArray<FNVSave *> *rows;
 - (void)reload;
 @end
@@ -514,22 +519,53 @@ static NSImage *save_picture(FNVSave *s) {
     [im addRepresentation:r];
     return im;
 }
-static NSString *saves_dir(void) { return [prefs_dir() stringByAppendingPathComponent:@"Saves"]; }
+static NSString *const kSavesSub = @"My Games/FalloutNV/Saves";
 // a save's files: <stem>.fos and every <stem>.<anything> beside it (co-saves, backups)
 static NSArray<NSString *> *save_files(FNVSave *s) {
+    NSString *dir = s.path.stringByDeletingLastPathComponent, *pre = [s.stem stringByAppendingString:@"."];
     NSMutableArray<NSString *> *out = [NSMutableArray new];
-    NSString *pre = [s.stem stringByAppendingString:@"."];
-    for (NSString *f in [NSFileManager.defaultManager contentsOfDirectoryAtPath:saves_dir() error:nil])
-        if ([f hasPrefix:pre]) [out addObject:[saves_dir() stringByAppendingPathComponent:f]];
+    for (NSString *f in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil])
+        if ([f hasPrefix:pre]) [out addObject:[dir stringByAppendingPathComponent:f]];
     return out;
 }
+static NSArray<NSString *> *added_folders(void) {
+    CFPropertyListRef v = CFPreferencesCopyAppValue(CFSTR("FNVSaveFolders"), DATA_DOMAIN);
+    NSArray *a = v ? (__bridge_transfer NSArray *)v : nil;
+    return [a isKindOfClass:NSArray.class] ? a : @[];
+}
+static void set_added_folders(NSArray<NSString *> *a) {
+    CFPreferencesSetAppValue(CFSTR("FNVSaveFolders"), (__bridge CFArrayRef)a, DATA_DOMAIN);
+    CFPreferencesAppSynchronize(DATA_DOMAIN);
+}
 @implementation FNVSaves
+- (NSString *)dir {
+    NSInteger i = self.places.selectedRow;
+    return i >= 0 && (NSUInteger)i < self.placeList.count ? self.placeList[(NSUInteger)i][@"path"] : nil;
+}
+// the folders; the one the game uses now is marked, and chosen when nothing else was
 - (void)reload {
+    NSString *keep = [self dir], *game = [@(rt_data_dir) stringByAppendingPathComponent:kSavesSub];
+    NSMutableArray *l = [NSMutableArray new];
+    if (fnv_port_userdata()[0])
+        [l addObject:@{@"title" : @"userdata", @"path" : [@(fnv_port_userdata()) stringByAppendingPathComponent:kSavesSub]}];
+    [l addObject:@{@"title" : @"Application Support", @"path" : [@(fnv_app_support_dir()) stringByAppendingPathComponent:kSavesSub]}];
+    if (getenv("FNV_DATA_DIR")) [l addObject:@{@"title" : @"FNV_DATA_DIR", @"path" : game}];
+    for (NSString *f in added_folders()) [l addObject:@{@"title" : f.lastPathComponent, @"path" : f, @"added" : @"1"}];
+    self.placeList = l;
+    [self.places reloadData];
+    NSUInteger pick = 0;
+    for (NSUInteger i = 0; i < l.count; i++)
+        if ([l[i][@"path"] isEqual:keep ?: game]) pick = i;
+    [self.places selectRowIndexes:[NSIndexSet indexSetWithIndex:pick] byExtendingSelection:NO];
+    [self reloadSaves];
+}
+- (void)reloadSaves {
     NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *dir = [self dir];
     NSMutableArray<FNVSave *> *r = [NSMutableArray new];
-    for (NSString *f in [fm contentsOfDirectoryAtPath:saves_dir() error:nil]) {
+    for (NSString *f in dir ? [fm contentsOfDirectoryAtPath:dir error:nil] : @[]) {
         if ([f.pathExtension caseInsensitiveCompare:@"fos"] != NSOrderedSame) continue;
-        NSString *p = [saves_dir() stringByAppendingPathComponent:f];
+        NSString *p = [dir stringByAppendingPathComponent:f];
         FNVSave *s = read_save(p);
         s.path = p, s.stem = f.stringByDeletingPathExtension;
         s.date = [fm attributesOfItemAtPath:p error:nil].fileModificationDate ?: NSDate.distantPast;
@@ -538,25 +574,43 @@ static NSArray<NSString *> *save_files(FNVSave *s) {
     [r sortUsingComparator:^NSComparisonResult(FNVSave *a, FNVSave *b) { return [b.date compare:a.date]; }];
     self.rows = r;
     [self.table reloadData];
-    [self tableViewSelectionDidChange:nil];
+    // Copy To / Move To: the other folders
+    for (NSPopUpButton *b in @[ self.sendCopy, self.sendMove ]) {
+        while (b.numberOfItems > 1) [b removeItemAtIndex:1];
+        for (NSDictionary *pl in self.placeList) {
+            if ([pl[@"path"] isEqual:dir]) continue;
+            [b addItemWithTitle:pl[@"title"]];
+            b.lastItem.representedObject = pl[@"path"];
+            b.lastItem.toolTip = pl[@"path"];
+        }
+    }
+    NSInteger i = self.places.selectedRow;
+    self.removePlace.enabled = i >= 0 && (NSUInteger)i < self.placeList.count && self.placeList[(NSUInteger)i][@"added"];
+    [self showSelection];
 }
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)t {
-    (void)t;
-    return (NSInteger)self.rows.count;
+    return (NSInteger)(t == self.places ? self.placeList.count : self.rows.count);
 }
 - (id)tableView:(NSTableView *)t objectValueForTableColumn:(NSTableColumn *)c row:(NSInteger)row {
-    (void)t;
+    if (t == self.places) {
+        NSDictionary *pl = self.placeList[(NSUInteger)row];
+        BOOL game = [pl[@"path"] isEqual:[@(rt_data_dir) stringByAppendingPathComponent:kSavesSub]];
+        return game ? [pl[@"title"] stringByAppendingString:@" (game)"] : pl[@"title"];
+    }
     FNVSave *s = self.rows[(NSUInteger)row];
     NSString *k = c.identifier;
-    if ([k isEqual:@"name"]) return s.name ?: @"?";
+    if ([k isEqual:@"name"]) return s.name ?: s.stem;
     if ([k isEqual:@"level"]) return s.level ? @(s.level).stringValue : @"";
     if ([k isEqual:@"location"]) return s.location ?: @"";
     if ([k isEqual:@"played"]) return s.played ?: @"";
-    if ([k isEqual:@"date"])
-        return [NSDateFormatter localizedStringFromDate:s.date
-                                              dateStyle:NSDateFormatterShortStyle
-                                              timeStyle:NSDateFormatterShortStyle];
-    return s.stem;
+    return [NSDateFormatter localizedStringFromDate:s.date
+                                          dateStyle:NSDateFormatterShortStyle
+                                          timeStyle:NSDateFormatterShortStyle];
+}
+- (NSString *)tableView:(NSTableView *)t toolTipForCell:(NSCell *)cell rect:(NSRectPointer)rect
+            tableColumn:(NSTableColumn *)c row:(NSInteger)row mouseLocation:(NSPoint)m {
+    (void)cell, (void)rect, (void)c, (void)m;
+    return t == self.places ? self.placeList[(NSUInteger)row][@"path"] : self.rows[(NSUInteger)row].stem;
 }
 - (NSArray<FNVSave *> *)selected {
     NSMutableArray<FNVSave *> *out = [NSMutableArray new];
@@ -567,7 +621,10 @@ static NSArray<NSString *> *save_files(FNVSave *s) {
     return out;
 }
 - (void)tableViewSelectionDidChange:(NSNotification *)n {
-    (void)n;
+    if (n.object == self.places) [self reloadSaves];
+    else [self showSelection];
+}
+- (void)showSelection {
     NSArray<FNVSave *> *sel = [self selected];
     FNVSave *s = sel.count == 1 ? sel[0] : nil;
     self.preview.image = s ? save_picture(s) : nil;
@@ -579,38 +636,82 @@ static NSArray<NSString *> *save_files(FNVSave *s) {
     else
         self.info.stringValue = sel.count ? [NSString stringWithFormat:@"%lu saves selected", (unsigned long)sel.count]
                                           : [NSString stringWithFormat:@"%lu saves", (unsigned long)self.rows.count];
+    self.sendCopy.enabled = self.sendMove.enabled = sel.count > 0;
 }
+- (void)addPlace:(id)sender {
+    (void)sender;
+    NSOpenPanel *op = [NSOpenPanel openPanel];
+    op.canChooseDirectories = YES, op.canChooseFiles = NO, op.canCreateDirectories = YES;
+    op.prompt = @"Add";
+    op.message = @"A folder to keep saves in. It appears in the list, and saves can be copied or moved to and from it.";
+    if ([op runModal] != NSModalResponseOK) return;
+    NSString *p = op.URL.path;
+    NSMutableArray *a = [added_folders() mutableCopy];
+    if (![a containsObject:p]) [a addObject:p];
+    set_added_folders(a);
+    [self reload];
+    for (NSUInteger i = 0; i < self.placeList.count; i++)
+        if ([self.placeList[i][@"path"] isEqual:p])
+            [self.places selectRowIndexes:[NSIndexSet indexSetWithIndex:i] byExtendingSelection:NO];
+}
+- (void)removePlace:(id)sender {
+    (void)sender;
+    NSInteger i = self.places.selectedRow;
+    if (i < 0 || (NSUInteger)i >= self.placeList.count || !self.placeList[(NSUInteger)i][@"added"]) return;
+    NSMutableArray *a = [added_folders() mutableCopy];
+    [a removeObject:self.placeList[(NSUInteger)i][@"path"]];   // only from the list: the folder and its saves stay
+    set_added_folders(a);
+    [self.places selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+    [self reload];
+}
+// copy or move the selected saves, each with its co-saves; a save already in the folder (same .fos name) is left alone
+- (void)transfer:(NSPopUpButton *)b move:(BOOL)move {
+    NSString *dst = b.selectedItem.representedObject;
+    [b selectItemAtIndex:0];
+    NSArray<FNVSave *> *sel = [self selected];
+    if (!dst || !sel.count) return;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [fm createDirectoryAtPath:dst withIntermediateDirectories:YES attributes:nil error:nil];
+    int done = 0, there = 0, failed = 0;
+    for (FNVSave *s in sel) {
+        if ([fm fileExistsAtPath:[dst stringByAppendingPathComponent:s.path.lastPathComponent]]) {
+            there++;
+            continue;
+        }
+        BOOL ok = YES;
+        for (NSString *f in save_files(s)) {
+            NSString *to = [dst stringByAppendingPathComponent:f.lastPathComponent];
+            ok &= move ? [fm moveItemAtPath:f toPath:to error:nil] : [fm copyItemAtPath:f toPath:to error:nil];
+        }
+        if (ok) done++;
+        else failed++;
+    }
+    rt_log("[launcher] %s %d saves to %s (%d already there, %d failed)", move ? "moved" : "copied", done, dst.UTF8String,
+           there, failed);
+    if (there || failed) {
+        NSAlert *a = [NSAlert new];
+        a.messageText = [NSString stringWithFormat:@"%@ %d of %lu save%@.", move ? @"Moved" : @"Copied", done,
+                                                   (unsigned long)sel.count, sel.count == 1 ? @"" : @"s"];
+        NSMutableArray *why = [NSMutableArray new];
+        if (there) [why addObject:[NSString stringWithFormat:@"%d already had a save of the same name there and %@ left as %@.",
+                                                             there, there == 1 ? @"was" : @"were", there == 1 ? @"it was" : @"they were"]];
+        if (failed) [why addObject:[NSString stringWithFormat:@"%d could not be %@ completely.", failed, move ? @"moved" : @"copied"]];
+        a.informativeText = [why componentsJoinedByString:@" "];
+        [a runModal];
+    }
+    [self reloadSaves];
+}
+- (void)doCopy:(NSPopUpButton *)b { [self transfer:b move:NO]; }
+- (void)doMove:(NSPopUpButton *)b { [self transfer:b move:YES]; }
 - (void)showInFinder:(id)sender {
     (void)sender;
     NSMutableArray<NSURL *> *urls = [NSMutableArray new];
     for (FNVSave *s in [self selected]) [urls addObject:[NSURL fileURLWithPath:s.path]];
     if (urls.count) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:urls];
-    else [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:saves_dir()]];
-}
-- (void)backUp:(id)sender {
-    (void)sender;
-    NSArray<FNVSave *> *sel = [self selected];
-    if (!sel.count) sel = self.rows;
-    if (!sel.count) return;
-    NSOpenPanel *op = [NSOpenPanel openPanel];
-    op.canChooseDirectories = YES, op.canChooseFiles = NO, op.canCreateDirectories = YES;
-    op.prompt = @"Back Up Here";
-    op.message = [NSString stringWithFormat:@"Copy %lu save%@ (with co-saves) to this folder.", (unsigned long)sel.count,
-                                            sel.count == 1 ? @"" : @"s"];
-    if ([op runModal] != NSModalResponseOK) return;
-    NSFileManager *fm = NSFileManager.defaultManager;
-    int copied = 0, skipped = 0;
-    for (FNVSave *s in sel)
-        for (NSString *f in save_files(s)) {
-            NSString *dst = [op.URL.path stringByAppendingPathComponent:f.lastPathComponent];
-            if ([fm fileExistsAtPath:dst]) skipped++;
-            else if ([fm copyItemAtPath:f toPath:dst error:nil]) copied++;
-        }
-    NSAlert *a = [NSAlert new];
-    a.messageText = [NSString stringWithFormat:@"Copied %d file%@.", copied, copied == 1 ? @"" : @"s"];
-    if (skipped)
-        a.informativeText = [NSString stringWithFormat:@"%d already there were left as they were.", skipped];
-    [a runModal];
+    else if ([self dir]) {
+        [NSFileManager.defaultManager createDirectoryAtPath:[self dir] withIntermediateDirectories:YES attributes:nil error:nil];
+        [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:[self dir]]];
+    }
 }
 - (void)trash:(id)sender {
     (void)sender;
@@ -624,8 +725,9 @@ static NSArray<NSString *> *save_files(FNVSave *s) {
     [a addButtonWithTitle:@"Cancel"];
     if ([a runModal] != NSAlertFirstButtonReturn) return;
     for (FNVSave *s in sel)
-        for (NSString *f in save_files(s)) [NSFileManager.defaultManager trashItemAtURL:[NSURL fileURLWithPath:f] resultingItemURL:nil error:nil];
-    [self reload];
+        for (NSString *f in save_files(s))
+            [NSFileManager.defaultManager trashItemAtURL:[NSURL fileURLWithPath:f] resultingItemURL:nil error:nil];
+    [self reloadSaves];
 }
 @end
 
@@ -806,17 +908,43 @@ int fnv_launcher(void) {
             // Saves
             FNVSaves *saves = [FNVSaves new];
             L.saves = saves;
+            NSTableView *pt = [NSTableView new];
+            [pt addTableColumn:column(@"place", @"Save folders", 150, NO)];
+            pt.dataSource = saves;
+            pt.delegate = saves;
+            saves.places = pt;
+            NSScrollView *ps = scrolled(pt, 170);
+            for (NSLayoutConstraint *k in ps.constraints)
+                if (k.firstAttribute == NSLayoutAttributeWidth) k.active = NO;
+            [ps.widthAnchor constraintEqualToConstant:160].active = YES;
+            NSButton *addp = [NSButton buttonWithTitle:@"+" target:saves action:@selector(addPlace:)];
+            NSButton *remp = [NSButton buttonWithTitle:@"−" target:saves action:@selector(removePlace:)];
+            addp.toolTip = @"Add a folder to keep saves in";
+            remp.toolTip = @"Remove the folder from this list (its saves stay where they are)";
+            saves.removePlace = remp;
+            NSStackView *pbuttons = [NSStackView stackViewWithViews:@[ addp, remp ]];
+            NSStackView *pside = [NSStackView stackViewWithViews:@[ ps, pbuttons ]];
+            pside.orientation = NSUserInterfaceLayoutOrientationVertical;
+            pside.alignment = NSLayoutAttributeLeading;
+
             NSTableView *st = [NSTableView new];
-            [st addTableColumn:column(@"name", @"Character", 100, NO)];
-            [st addTableColumn:column(@"level", @"Level", 44, NO)];
-            [st addTableColumn:column(@"location", @"Location", 150, NO)];
-            [st addTableColumn:column(@"played", @"Played", 64, NO)];
-            [st addTableColumn:column(@"date", @"Saved", 140, NO)];
+            [st addTableColumn:column(@"name", @"Character", 80, NO)];
+            [st addTableColumn:column(@"level", @"Level", 38, NO)];
+            [st addTableColumn:column(@"location", @"Location", 120, NO)];
+            [st addTableColumn:column(@"played", @"Played", 56, NO)];
+            [st addTableColumn:column(@"date", @"Saved", 120, NO)];
             st.allowsMultipleSelection = YES;
             st.usesAlternatingRowBackgroundColors = YES;
             st.dataSource = saves;
             st.delegate = saves;
             saves.table = st;
+            NSScrollView *ss = scrolled(st, 170);
+            for (NSLayoutConstraint *k in ss.constraints)
+                if (k.firstAttribute == NSLayoutAttributeWidth) k.active = NO;
+            [ss.widthAnchor constraintGreaterThanOrEqualToConstant:420].active = YES;
+            NSStackView *top = [NSStackView stackViewWithViews:@[ pside, ss ]];
+            top.alignment = NSLayoutAttributeTop;
+
             saves.preview = [NSImageView new];
             saves.preview.imageScaling = NSImageScaleProportionallyUpOrDown;
             saves.preview.translatesAutoresizingMaskIntoConstraints = NO;
@@ -825,17 +953,27 @@ int fnv_launcher(void) {
             saves.info = [NSTextField wrappingLabelWithString:@""];
             saves.info.font = [NSFont systemFontOfSize:12];
             saves.info.textColor = NSColor.secondaryLabelColor;
+            saves.sendCopy = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
+            [saves.sendCopy addItemWithTitle:@"Copy To"];
+            saves.sendCopy.target = saves, saves.sendCopy.action = @selector(doCopy:);
+            saves.sendMove = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
+            [saves.sendMove addItemWithTitle:@"Move To"];
+            saves.sendMove.target = saves, saves.sendMove.action = @selector(doMove:);
             NSStackView *sbuttons = [NSStackView stackViewWithViews:@[
+                saves.sendCopy, saves.sendMove,
                 [NSButton buttonWithTitle:@"Show in Finder" target:saves action:@selector(showInFinder:)],
-                [NSButton buttonWithTitle:@"Back Up\u2026" target:saves action:@selector(backUp:)],
-                [NSButton buttonWithTitle:@"Move to Trash\u2026" target:saves action:@selector(trash:)],
+                [NSButton buttonWithTitle:@"Move to Trash…" target:saves action:@selector(trash:)],
             ]];
             NSStackView *sside = [NSStackView stackViewWithViews:@[ saves.info, sbuttons ]];
             sside.orientation = NSUserInterfaceLayoutOrientationVertical;
             sside.alignment = NSLayoutAttributeLeading;
             NSStackView *sbottom = [NSStackView stackViewWithViews:@[ saves.preview, sside ]];
             sbottom.alignment = NSLayoutAttributeTop;
-            NSStackView *savesView = [NSStackView stackViewWithViews:@[ scrolled(st, 170), sbottom ]];
+            NSTextField *snote = [NSTextField
+                labelWithString:@"The game loads saves from the folder marked (game). Copy or move saves there to play them."];
+            snote.font = [NSFont systemFontOfSize:11];
+            snote.textColor = NSColor.secondaryLabelColor;
+            NSStackView *savesView = [NSStackView stackViewWithViews:@[ top, sbottom, snote ]];
             savesView.orientation = NSUserInterfaceLayoutOrientationVertical;
             savesView.alignment = NSLayoutAttributeLeading;
             savesView.edgeInsets = NSEdgeInsetsMake(12, 12, 12, 12);
