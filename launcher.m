@@ -113,7 +113,7 @@ static NSString *preset_file(NSString *p) {   // the game folder's preset ini (U
 @interface FNVLauncher : NSObject
 @property NSWindow *window;
 @property NSPopUpButton *quality, *resolution, *mode, *upscale, *scale;
-@property NSButton *vsync, *havok, *show;
+@property NSButton *vsync, *gamemode, *havok, *show;
 @end
 @implementation FNVLauncher
 - (void)play:(id)sender {
@@ -376,6 +376,9 @@ int fnv_launcher(void) {
             NSString *pi = ini_get(prefs, @"Display", @"iPresentInterval")
                                ?: (ini ? ini_get(ini, @"Display", @"iPresentInterval") : nil);
             L.vsync = check(@"VSync (frame rate capped at the display's refresh rate)", pi ? [pi intValue] != 0 : YES);
+            L.gamemode =
+                check(@"Game Mode (macOS full screen; macOS then holds the frame rate at the display's refresh rate)",
+                      [d boolForKey:@"FNVGameMode"]);
             L.havok = check(@"High frame rate fixes (game clock and Havok physics above 60 fps)",
                             [d boolForKey:@"FNVHavokFix"]);
             L.show = check(@"Show this window at startup (otherwise hold Option while launching)",
@@ -388,6 +391,7 @@ int fnv_launcher(void) {
                 @[ label(@"Upscaling:"), L.upscale ],
                 @[ label(@"Render scale:"), L.scale ],
                 @[ NSGridCell.emptyContentView, L.vsync ],
+                @[ NSGridCell.emptyContentView, L.gamemode ],
                 @[ NSGridCell.emptyContentView, L.havok ],
                 @[ NSGridCell.emptyContentView, L.show ],
             ]];
@@ -501,6 +505,7 @@ int fnv_launcher(void) {
             ini_save(prefs, prefsPath);
             if (ini) ini_save(ini, iniPath);
             [d setBool:L.havok.state == NSControlStateValueOn forKey:@"FNVHavokFix"];
+            [d setBool:L.gamemode.state == NSControlStateValueOn forKey:@"FNVGameMode"];
             [d setObject:@[ @"Off", @"Spatial", @"Temporal" ][(NSUInteger)L.upscale.indexOfSelectedItem]
                   forKey:@"FNVUpscaling"];
             [d setObject:L.scale.titleOfSelectedItem forKey:@"FNVRenderScale"];
@@ -509,6 +514,10 @@ int fnv_launcher(void) {
                    L.mode.titleOfSelectedItem.UTF8String, disp[@"iPresentInterval"].UTF8String);
         }
         if (![d boolForKey:@"FNVHavokFix"] && !getenv("FNV_FPS_FIX")) setenv("FNV_FPS_FIX", "0", 1);
+        // Game Mode off (the default): fullscreen is a window covering the screen, which macOS does not count as a game in
+        // full screen, so Game Mode stays off and the frame rate is not held at the display's refresh rate
+        if (![d boolForKey:@"FNVGameMode"] && !getenv("RT_BORDERLESS_FULLSCREEN"))
+            setenv("RT_BORDERLESS_FULLSCREEN", "1", 1);
         // upscaling -> the renderer's settings (variables already set win: testing)
         if (!getenv("RT_RENDER_SCALE")) {
             NSString *up = [d stringForKey:@"FNVUpscaling"], *sc = [d stringForKey:@"FNVRenderScale"];
