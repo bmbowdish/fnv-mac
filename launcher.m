@@ -13,6 +13,26 @@ void rt_cocoa_screen_pixels(int *w, int *h);
 
 typedef NSMutableArray<NSString *> Lines;
 
+// Where settings and saves go (game.c's pick_data_dir), kept in the port's preferences domain so the game, a build run
+// from Terminal and FNV Mod Manager all read the same choice.
+#define DATA_DOMAIN CFSTR("com.bmbowdish.fnv-recomp")
+const char *fnv_port_userdata(void), *fnv_app_support_dir(void);
+void fnv_display_ini(void);
+int fnv_data_choice(void) {
+    CFPropertyListRef v = CFPreferencesCopyAppValue(CFSTR("FNVDataLocation"), DATA_DOMAIN);
+    int r = 0;
+    if (v) {
+        if (CFGetTypeID(v) == CFStringGetTypeID())
+            r = CFStringCompare((CFStringRef)v, CFSTR("appsupport"), 0) == kCFCompareEqualTo ? 2 : 1;
+        CFRelease(v);
+    }
+    return r;
+}
+static void set_data_choice(BOOL appsupport) {
+    CFPreferencesSetAppValue(CFSTR("FNVDataLocation"), appsupport ? CFSTR("appsupport") : CFSTR("userdata"), DATA_DOMAIN);
+    CFPreferencesAppSynchronize(DATA_DOMAIN);
+}
+
 static NSString *prefs_dir(void) {
     return [NSString stringWithFormat:@"%s/My Games/FalloutNV", rt_data_dir];
 }
@@ -112,10 +132,59 @@ static NSString *preset_file(NSString *p) {   // the game folder's preset ini (U
 
 @interface FNVLauncher : NSObject
 @property NSWindow *window;
-@property NSPopUpButton *quality, *resolution, *mode, *upscale, *scale;
+@property NSPopUpButton *quality, *resolution, *mode, *upscale, *scale, *data;
 @property NSButton *vsync, *gamemode, *havok, *show;
+@property Lines *prefs, *ini;
+@property NSString *prefsPath, *iniPath;
+@property BOOL fresh;   // settings moved to an empty folder: the quality preset is applied again
 @end
 @implementation FNVLauncher
+// "Settings and saves" changed: the folder is switched now (so "Mods…" opens the manager on it), copying what the old
+// one holds when the new one has nothing yet and the player agrees; the originals stay.
+- (void)dataChanged:(NSPopUpButton *)p {
+    BOOL as = p.indexOfSelectedItem == 1;
+    NSString *to = @(as ? fnv_app_support_dir() : fnv_port_userdata()), *from = @(rt_data_dir);
+    if (!to.length || [to isEqual:from]) return;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [fm createDirectoryAtPath:to withIntermediateDirectories:YES attributes:nil error:nil];
+    if (![fm fileExistsAtPath:[to stringByAppendingPathComponent:@"My Games"]] &&
+        [fm fileExistsAtPath:[from stringByAppendingPathComponent:@"My Games"]]) {
+        NSAlert *a = [NSAlert new];
+        a.messageText = @"Copy your settings and saves?";
+        a.informativeText = [NSString
+            stringWithFormat:@"%@ has no settings or saves yet. Copy them from %@? The originals stay where they are.", to, from];
+        [a addButtonWithTitle:@"Copy"];
+        [a addButtonWithTitle:@"Start Fresh"];
+        [a addButtonWithTitle:@"Cancel"];
+        NSModalResponse r = [a runModal];
+        if (r == NSAlertThirdButtonReturn) {
+            [p selectItemAtIndex:as ? 0 : 1];
+            return;
+        }
+        if (r == NSAlertFirstButtonReturn) {
+            for (NSString *n in [fm contentsOfDirectoryAtPath:from error:nil]) {
+                NSString *dst = [to stringByAppendingPathComponent:n];
+                if (![fm fileExistsAtPath:dst])
+                    [fm copyItemAtPath:[from stringByAppendingPathComponent:n] toPath:dst error:nil];
+            }
+        } else
+            self.fresh = YES;
+    }
+    NSString *gd = [to stringByAppendingPathComponent:@"game_dir.txt"];   // the game folder is kept either way
+    if (![fm fileExistsAtPath:gd])
+        [[NSString stringWithFormat:@"%s\n", rt_game_dir] writeToFile:gd
+                                                          atomically:YES
+                                                            encoding:NSUTF8StringEncoding
+                                                               error:nil];
+    set_data_choice(as);
+    snprintf(rt_data_dir, sizeof rt_data_dir, "%s", to.fileSystemRepresentation);
+    fnv_display_ini();
+    self.prefsPath = [prefs_dir() stringByAppendingPathComponent:@"FalloutPrefs.ini"];
+    self.iniPath = [prefs_dir() stringByAppendingPathComponent:@"Fallout.ini"];
+    self.prefs = ini_load(self.prefsPath) ?: [@[ @"[Display]" ] mutableCopy];
+    self.ini = ini_load(self.iniPath);
+    rt_log("[launcher] settings and saves: %s", rt_data_dir);
+}
 - (void)play:(id)sender {
     (void)sender;
     // The game is about to read the load order: FNV Mod Manager, if it is open, is closed (it saves every change as
@@ -339,6 +408,19 @@ int fnv_launcher(void) {
             [NSApplication sharedApplication];
             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
             FNVLauncher *L = [FNVLauncher new];
+            L.prefs = prefs, L.ini = ini, L.prefsPath = prefsPath, L.iniPath = iniPath;
+
+            L.data = [NSPopUpButton new];
+            [L.data addItemsWithTitles:@[ @"In the port's folder (userdata)", @"Application Support" ]];
+            [L.data selectItemAtIndex:fnv_port_userdata()[0] && !strcmp(rt_data_dir, fnv_port_userdata()) ? 0 : 1];
+            [L.data itemAtIndex:0].enabled = fnv_port_userdata()[0] != 0;
+            L.data.autoenablesItems = NO;
+            L.data.toolTip = [NSString stringWithFormat:@"Where Fallout.ini, saves and the mod load order are kept.\n%s\n%s",
+                                                        fnv_port_userdata()[0] ? fnv_port_userdata() : "(no port folder)",
+                                                        fnv_app_support_dir()];
+            L.data.target = L;
+            L.data.action = @selector(dataChanged:);
+            L.data.enabled = getenv("FNV_DATA_DIR") == NULL;
 
             L.quality = [NSPopUpButton new];
             [L.quality addItemsWithTitles:presets()];
@@ -395,6 +477,7 @@ int fnv_launcher(void) {
                 @[ label(@"Display:"), L.mode ],
                 @[ label(@"Upscaling:"), L.upscale ],
                 @[ label(@"Render scale:"), L.scale ],
+                @[ label(@"Settings and saves:"), L.data ],
                 @[ NSGridCell.emptyContentView, L.vsync ],
                 @[ NSGridCell.emptyContentView, L.gamemode ],
                 @[ NSGridCell.emptyContentView, L.havok ],
@@ -403,7 +486,7 @@ int fnv_launcher(void) {
             grid.rowSpacing = 10;
             grid.columnSpacing = 8;
             [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
-            [grid rowAtIndex:5].topPadding = 6;
+            [grid rowAtIndex:6].topPadding = 6;
 
             NSButton *quit = [NSButton buttonWithTitle:@"Quit" target:L action:@selector(quit:)];
             quit.keyEquivalent = @"\033";
@@ -484,17 +567,17 @@ int fnv_launcher(void) {
             if (r != NSModalResponseOK) return 0;
 
             NSString *preset = L.quality.titleOfSelectedItem;
-            if (![preset isEqual:applied]) {
+            if (![preset isEqual:applied] || L.fresh) {
                 NSString *pf = preset_file(preset);
                 Lines *pl = pf ? ini_load(pf) : nil;
                 if (pl) {
-                    ini_merge(prefs, pl);
+                    ini_merge(L.prefs, pl);
                     [d setObject:preset forKey:@"FNVPreset"];
                     rt_log("[launcher] quality %s (%s)", preset.UTF8String, pf.lastPathComponent.UTF8String);
                 } else
                     rt_log("[launcher] no preset file for %s in the game folder", preset.UTF8String);
             }
-            NSUInteger edits = [inis applyToPrefs:prefs ini:ini];
+            NSUInteger edits = [inis applyToPrefs:L.prefs ini:L.ini];
             if (edits) rt_log("[launcher] %lu INI settings changed", (unsigned long)edits);
             NSArray<NSString *> *wh = [L.resolution.titleOfSelectedItem componentsSeparatedByString:@" × "];
             NSDictionary<NSString *, NSString *> *disp = @{
@@ -504,11 +587,11 @@ int fnv_launcher(void) {
                 @"iPresentInterval" : L.vsync.state == NSControlStateValueOn ? @"1" : @"0",
             };
             for (NSString *k in disp) {
-                ini_set(prefs, @"Display", k, disp[k]);
-                if (ini) ini_set(ini, @"Display", k, disp[k]);
+                ini_set(L.prefs, @"Display", k, disp[k]);
+                if (L.ini) ini_set(L.ini, @"Display", k, disp[k]);
             }
-            ini_save(prefs, prefsPath);
-            if (ini) ini_save(ini, iniPath);
+            ini_save(L.prefs, L.prefsPath);
+            if (L.ini) ini_save(L.ini, L.iniPath);
             [d setBool:L.havok.state == NSControlStateValueOn forKey:@"FNVHavokFix"];
             [d setBool:L.gamemode.state == NSControlStateValueOn forKey:@"FNVGameMode"];
             [d setObject:@[ @"Off", @"Spatial", @"Temporal" ][(NSUInteger)L.upscale.indexOfSelectedItem]

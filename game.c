@@ -184,7 +184,8 @@ static void ensure_display(const char *name, const char *def) {
            has_dev ? "" : " sD3DDevice");
 }
 // the display settings the game uses are FalloutPrefs.ini's (the launcher's file); Fallout.ini gets them too
-static void ensure_display_ini(void) {
+void fnv_display_ini(void);   // also launcher.m, after the settings folder changes
+void fnv_display_ini(void) {
     char def[PATH_MAX + 32];
     snprintf(def, sizeof def, "%s/Fallout_default.ini", rt_game_dir);
     ensure_display("Fallout.ini", def);
@@ -442,36 +443,46 @@ static void load_timer_start(void) {
 }
 #endif
 
-// Settings, saves and caches: FNV_DATA_DIR when set; otherwise "userdata" in the port's own folder (the first folder
-// above the program holding a userdata folder, or the port's sources), so they stay with the build; and when the
-// program is somewhere else (an app copied to Applications), ~/Library/Application Support/fnv-recomp.
-static void pick_data_dir(void) {
-    const char *env = getenv("FNV_DATA_DIR");
-    if (env && *env) {
-        snprintf(rt_data_dir, sizeof rt_data_dir, "%s", env);
-        return;
-    }
+// Settings, saves and caches. FNV_DATA_DIR when set; otherwise where the launcher's "Settings and saves" choice says
+// (fnv_data_choice, launcher.m): "userdata" in the port's own folder (the first folder above the program holding a
+// userdata folder or the port's sources), which is also the choice before one is made, or
+// ~/Library/Application Support/fnv-recomp. A program outside the port's folder (an app copied to Applications) has
+// only the latter.
+int fnv_data_choice(void);   // launcher.m: 1 the port's folder, 2 Application Support, 0 not chosen yet
+static char port_userdata[PATH_MAX + 32], app_support[PATH_MAX + 64];
+const char *fnv_port_userdata(void) { return port_userdata; }   // "" when the program isn't in the port's folder
+const char *fnv_app_support_dir(void) { return app_support; }
+static void find_port_userdata(void) {
     char exe[PATH_MAX], real[PATH_MAX];
     uint32_t n = sizeof exe;
-    if (_NSGetExecutablePath(exe, &n) == 0 && realpath(exe, real)) {
-        char *slash = strrchr(real, '/');
-        for (int up = 0; slash && slash != real && up < 6; up++) {
-            *slash = 0;   // real is now the folder up levels above the program's
-            char t[PATH_MAX + 32], a[PATH_MAX + 32], b[PATH_MAX + 32];
-            struct stat st;
-            snprintf(t, sizeof t, "%s/userdata", real);
-            snprintf(a, sizeof a, "%s/game.c", real);
-            snprintf(b, sizeof b, "%s/hooks.txt", real);
-            if ((!stat(t, &st) && S_ISDIR(st.st_mode)) || (!access(a, F_OK) && !access(b, F_OK))) {
-                snprintf(rt_data_dir, sizeof rt_data_dir, "%s", t);
-                mkdir(rt_data_dir, 0755);
-                return;
-            }
-            slash = strrchr(real, '/');
+    if (_NSGetExecutablePath(exe, &n) || !realpath(exe, real)) return;
+    char *slash = strrchr(real, '/');
+    for (int up = 0; slash && slash != real && up < 6; up++) {
+        *slash = 0;   // real is now the folder up levels above the program's
+        char t[PATH_MAX + 32], a[PATH_MAX + 32], b[PATH_MAX + 32];
+        struct stat st;
+        snprintf(t, sizeof t, "%s/userdata", real);
+        snprintf(a, sizeof a, "%s/game.c", real);
+        snprintf(b, sizeof b, "%s/hooks.txt", real);
+        if ((!stat(t, &st) && S_ISDIR(st.st_mode)) || (!access(a, F_OK) && !access(b, F_OK))) {
+            snprintf(port_userdata, sizeof port_userdata, "%s", t);
+            return;
         }
+        slash = strrchr(real, '/');
     }
+}
+static void pick_data_dir(void) {
     const char *home = getenv("HOME");
-    snprintf(rt_data_dir, sizeof rt_data_dir, "%s/Library/Application Support/fnv-recomp", home ? home : "/tmp");
+    snprintf(app_support, sizeof app_support, "%s/Library/Application Support/fnv-recomp", home ? home : "/tmp");
+    find_port_userdata();
+    const char *env = getenv("FNV_DATA_DIR");
+    if (env && *env)
+        snprintf(rt_data_dir, sizeof rt_data_dir, "%s", env);
+    else if (port_userdata[0] && fnv_data_choice() != 2) {
+        snprintf(rt_data_dir, sizeof rt_data_dir, "%s", port_userdata);
+        mkdir(rt_data_dir, 0755);
+    } else
+        snprintf(rt_data_dir, sizeof rt_data_dir, "%s", app_support);
 }
 
 int main(int argc, char **argv) {
@@ -487,7 +498,7 @@ int main(int argc, char **argv) {
     pick_data_dir();
     rt_log("[fnv] settings and saves: %s", rt_data_dir);
     find_game_dir();
-    ensure_display_ini();
+    fnv_display_ini();
 #ifdef WITH_FME
     if (getenv("FNV_COMPAT_REPORT")) {
         // What each plugin's scripts need from the script extenders, against what this build has. To the log; or,
