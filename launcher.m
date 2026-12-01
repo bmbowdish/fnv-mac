@@ -141,10 +141,14 @@ static NSButton *check(NSString *title, BOOL on) {
         NSString *t = [l stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
         if (t.length && ![t hasPrefix:@"#"]) [on addObject:t.lowercaseString];
     }
+    NSUInteger nActive = 0;
     for (NSMutableDictionary *m in all) {
         BOOL base = [m[@"name"] caseInsensitiveCompare:@"FalloutNV.esm"] == NSOrderedSame;
         m[@"active"] = @(base || (txt ? [on containsObject:[m[@"name"] lowercaseString]] : [m[@"master"] boolValue]));
+        nActive += [m[@"active"] boolValue];
     }
+    rt_log("[launcher] plugins.txt %s: %lu names listed, %lu of %lu files active", txt ? "read" : "not found (masters on)",
+           (unsigned long)on.count, (unsigned long)nActive, (unsigned long)all.count);
     // compatibility: what each mod's scripts need from the script extenders, against what the port has (fme_compat.c)
     NSSet *official = [NSSet setWithArray:@[@"falloutnv.esm", @"deadmoney.esm", @"honesthearts.esm", @"oldworldblues.esm", @"lonesomeroad.esm",
                                             @"gunrunnersarsenal.esm", @"classicpack.esm", @"mercenarypack.esm", @"tribalpack.esm", @"caravanpack.esm"]];
@@ -196,6 +200,12 @@ static NSButton *check(NSString *title, BOOL on) {
     [_table reloadData];
     [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)to] byExtendingSelection:NO];
 }
+- (void)setAll:(BOOL)on {
+    for (NSMutableDictionary *m in _items) m[@"active"] = @(on || [m[@"name"] caseInsensitiveCompare:@"FalloutNV.esm"] == NSOrderedSame);
+    [_table reloadData];
+}
+- (void)tickAll:(id)s { (void)s; [self setAll:YES]; }
+- (void)untickAll:(id)s { (void)s; [self setAll:NO]; }
 - (void)up:(id)s { (void)s; [self move:-1]; }
 - (void)down:(id)s { (void)s; [self move:1]; }
 - (void)save {
@@ -211,6 +221,10 @@ static NSButton *check(NSString *title, BOOL on) {
     [fm createDirectoryAtPath:FNVMods.pluginsTxt.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
     NSString *s = [[lines componentsJoinedByString:@"\r\n"] stringByAppendingString:@"\r\n"];
     NSError *e = nil;
+    // the list as it was stays next to it (plugins.prev.txt) whenever the new one differs
+    NSString *old = [NSString stringWithContentsOfFile:FNVMods.pluginsTxt encoding:NSWindowsCP1252StringEncoding error:nil];
+    if (old && ![old isEqualToString:s])
+        [old writeToFile:[FNVMods.pluginsTxt.stringByDeletingPathExtension stringByAppendingString:@".prev.txt"] atomically:YES encoding:NSWindowsCP1252StringEncoding error:nil];
     if (![s writeToFile:FNVMods.pluginsTxt atomically:YES encoding:NSWindowsCP1252StringEncoding error:&e])
         rt_log("[launcher] can't write plugins.txt: %s", e.localizedDescription.UTF8String);
     rt_log("[launcher] load order: %lu files, %lu active", (unsigned long)_items.count, (unsigned long)active);
@@ -390,9 +404,11 @@ int fnv_launcher(void) {
             mods.details = det;
             NSButton *upb = [NSButton buttonWithTitle:@"Move Up" target:mods action:@selector(up:)];
             NSButton *dnb = [NSButton buttonWithTitle:@"Move Down" target:mods action:@selector(down:)];
+            NSButton *allb = [NSButton buttonWithTitle:@"Tick All" target:mods action:@selector(tickAll:)];
+            NSButton *noneb = [NSButton buttonWithTitle:@"Untick All" target:mods action:@selector(untickAll:)];
             NSTextField *mnote = [NSTextField labelWithString:@"Masters (.esm) load first, then plugins (.esp), in the order shown. Saved when you press Play. \"Works here\": Ready, Partial or Not yet, from the script-extender commands the mod calls."];
             mnote.font = [NSFont systemFontOfSize:11]; mnote.textColor = NSColor.secondaryLabelColor;
-            NSStackView *modsView = [NSStackView stackViewWithViews:@[scrolled(mt, 190), [NSStackView stackViewWithViews:@[upb, dnb]], detScroll, mnote]];
+            NSStackView *modsView = [NSStackView stackViewWithViews:@[scrolled(mt, 190), [NSStackView stackViewWithViews:@[upb, dnb, allb, noneb]], detScroll, mnote]];
             modsView.orientation = NSUserInterfaceLayoutOrientationVertical; modsView.alignment = NSLayoutAttributeLeading;
             modsView.edgeInsets = NSEdgeInsetsMake(12, 12, 12, 12);
 
