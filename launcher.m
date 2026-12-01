@@ -8,9 +8,6 @@
 // FNV_LAUNCHER=1 always shows it.
 #import <AppKit/AppKit.h>
 #include "rt32.h"
-#ifdef WITH_FME
-#include "fme_compat.h"
-#endif
 
 void rt_cocoa_screen_pixels(int *w, int *h);
 
@@ -107,81 +104,13 @@ static NSButton *check(NSString *title, BOOL on) {
     return b;
 }
 
-// ---- Mods: the load order. FNV loads masters (.esm) then plugins (.esp), each group by file date; plugins.txt
-// (Local AppData\FalloutNV, here the app's data folder) lists the active ones. Saving writes plugins.txt and gives
-// the files ascending dates in the order shown, as the Windows mod managers do.
-@interface FNVMods : NSObject <NSTableViewDataSource, NSTableViewDelegate>
-@property NSMutableArray<NSMutableDictionary *> *items;   // name, active, master, status, report
-@property NSTableView *table;
-@property NSTextView *details;
-@property BOOL managerOpened;
+// ---- Mods live in their own app, FNV Mod Manager (github.com/bmbowdish/fnv-mac-mod-manager): installing mods, the
+// load order and which plugins are on. This window only opens it. It is looked for where FNV_MOD_MANAGER says, next
+// to this app, in the Applications folders, and (a dev build) in the project folder beside this one, and is told
+// where the game, the port's settings and this program are.
+@interface FNVModsLink : NSObject
 @end
-@implementation FNVMods
-+ (NSString *)dataDir { return [@(rt_game_dir) stringByAppendingPathComponent:@"Data"]; }
-+ (NSString *)pluginsTxt { return [NSString stringWithFormat:@"%s/FalloutNV/plugins.txt", rt_data_dir]; }
-- (instancetype)init {
-    if (!(self = [super init])) return nil;
-    [self reload];
-    // back from the mod manager: what it installed or took out shows in the list
-    [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue
-                                                usingBlock:^(NSNotification *n) { (void)n; if (self.managerOpened) { self.managerOpened = NO; [self reload]; [self.table reloadData]; } }];
-    return self;
-}
-// the plugins in Data and which of them plugins.txt turns on
-- (void)reload {
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *dir = FNVMods.dataDir;
-    NSMutableArray *all = [NSMutableArray new];
-    for (NSString *f in [fm contentsOfDirectoryAtPath:dir error:nil]) {
-        NSString *ext = f.pathExtension.lowercaseString;
-        if (![ext isEqual:@"esm"] && ![ext isEqual:@"esp"]) continue;
-        NSDate *m = [fm attributesOfItemAtPath:[dir stringByAppendingPathComponent:f] error:nil].fileModificationDate ?: NSDate.distantPast;
-        [all addObject:[@{@"name": f, @"master": @([ext isEqual:@"esm"]), @"date": m, @"active": @NO} mutableCopy]];
-    }
-    [all sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
-        if ([a[@"master"] boolValue] != [b[@"master"] boolValue]) return [a[@"master"] boolValue] ? NSOrderedAscending : NSOrderedDescending;
-        BOOL af = [a[@"name"] caseInsensitiveCompare:@"FalloutNV.esm"] == NSOrderedSame, bf = [b[@"name"] caseInsensitiveCompare:@"FalloutNV.esm"] == NSOrderedSame;
-        if (af != bf) return af ? NSOrderedAscending : NSOrderedDescending;
-        return [a[@"date"] compare:b[@"date"]];
-    }];
-    NSString *txt = [NSString stringWithContentsOfFile:FNVMods.pluginsTxt encoding:NSWindowsCP1252StringEncoding error:nil];
-    NSMutableSet *on = [NSMutableSet new];
-    for (NSString *l in [txt componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
-        NSString *t = [l stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-        if (t.length && ![t hasPrefix:@"#"]) [on addObject:t.lowercaseString];
-    }
-    NSUInteger nActive = 0;
-    for (NSMutableDictionary *m in all) {
-        BOOL base = [m[@"name"] caseInsensitiveCompare:@"FalloutNV.esm"] == NSOrderedSame;
-        m[@"active"] = @(base || (txt ? [on containsObject:[m[@"name"] lowercaseString]] : [m[@"master"] boolValue]));
-        nActive += [m[@"active"] boolValue];
-    }
-    rt_log("[launcher] plugins.txt %s: %lu names listed, %lu of %lu files active", txt ? "read" : "not found (masters on)",
-           (unsigned long)on.count, (unsigned long)nActive, (unsigned long)all.count);
-    // compatibility: what each mod's scripts need from the script extenders, against what the port has (fme_compat.c)
-    NSSet *official = [NSSet setWithArray:@[@"falloutnv.esm", @"deadmoney.esm", @"honesthearts.esm", @"oldworldblues.esm", @"lonesomeroad.esm",
-                                            @"gunrunnersarsenal.esm", @"classicpack.esm", @"mercenarypack.esm", @"tribalpack.esm", @"caravanpack.esm"]];
-    NSString *lastRun = [NSString stringWithFormat:@"%s/fme_missing.tsv", rt_data_dir];
-    for (NSMutableDictionary *m in all) {
-        if ([official containsObject:[m[@"name"] lowercaseString]]) { m[@"status"] = @"Official"; m[@"report"] = @"Part of the game."; continue; }
-#ifdef WITH_FME
-        FMECompat *c = calloc(1, sizeof *c);
-        if (!fme_compat_scan([dir stringByAppendingPathComponent:m[@"name"]].fileSystemRepresentation, c)) { m[@"status"] = @"?"; m[@"report"] = @"The file could not be read."; free(c); continue; }
-        m[@"status"] = @[@"Ready", @"Ready", @"Partial", @"Not yet"][(NSUInteger)c->status];
-        NSMutableString *rep = [NSMutableString stringWithUTF8String:c->report];
-        char last[2048]; int n = fme_compat_last_run(lastRun.fileSystemRepresentation, [m[@"name"] UTF8String], last, sizeof last);
-        if (n) [rep appendFormat:@"\nLast run, its scripts called %d commands that aren't available yet:\n%s", n, last];
-        m[@"report"] = rep;
-        free(c);
-#else
-        (void)lastRun; m[@"status"] = @"-"; m[@"report"] = @"This build has no script extension, so mods that need a script extender are not checked.";
-#endif
-    }
-    _items = all;
-}
-// The mod manager is its own app (github.com/bmbowdish/fnv-mac-mod-manager): looked for where FNV_MOD_MANAGER says,
-// next to this app, in the Applications folders, and (a dev build) in the project folder beside this one. It is told
-// where the game and the port's settings are.
+@implementation FNVModsLink
 - (void)openManager:(id)s {
     (void)s;
     NSString *name = @"FNV Mod Manager.app", *here = NSBundle.mainBundle.bundlePath;
@@ -195,9 +124,8 @@ static NSButton *check(NSString *title, BOOL on) {
     for (NSString *p in places) {
         if (![NSFileManager.defaultManager fileExistsAtPath:p]) continue;
         NSWorkspaceOpenConfiguration *c = [NSWorkspaceOpenConfiguration configuration];
-        c.arguments = @[@"--game", @(rt_game_dir), @"--data", @(rt_data_dir)];
+        c.arguments = @[@"--game", @(rt_game_dir), @"--data", @(rt_data_dir), @"--port", NSBundle.mainBundle.executablePath ?: @""];
         c.createsNewApplicationInstance = YES;   // so a manager already open for another folder doesn't swallow the arguments
-        self.managerOpened = YES;
         [NSWorkspace.sharedWorkspace openApplicationAtURL:[NSURL fileURLWithPath:p] configuration:c completionHandler:nil];
         return;
     }
@@ -206,67 +134,8 @@ static NSButton *check(NSString *title, BOOL on) {
     a.informativeText = @"It is a separate app. Get it from github.com/bmbowdish/fnv-mac-mod-manager and put it in Applications or next to this app.";
     [a runModal];
 }
-- (void)tableViewSelectionDidChange:(NSNotification *)n {
-    (void)n; NSInteger r = _table.selectedRow;
-    _details.string = r >= 0 && r < (NSInteger)_items.count ? [NSString stringWithFormat:@"%@\n%@", _items[(NSUInteger)r][@"name"], _items[(NSUInteger)r][@"report"]] : @"Select a mod to see what it needs.";
-}
-- (NSInteger)numberOfRowsInTableView:(NSTableView *)t { (void)t; return (NSInteger)_items.count; }
-- (id)tableView:(NSTableView *)t objectValueForTableColumn:(NSTableColumn *)c row:(NSInteger)r {
-    (void)t; NSDictionary *m = _items[(NSUInteger)r];
-    if ([c.identifier isEqual:@"on"]) return m[@"active"];
-    if ([c.identifier isEqual:@"status"]) return m[@"status"];
-    if ([c.identifier isEqual:@"idx"]) return [NSString stringWithFormat:@"%02lX", (long)r];
-    return m[@"name"];
-}
-- (void)tableView:(NSTableView *)t setObjectValue:(id)v forTableColumn:(NSTableColumn *)c row:(NSInteger)r {
-    (void)t;
-    if (![c.identifier isEqual:@"on"]) return;
-    NSMutableDictionary *m = _items[(NSUInteger)r];
-    if ([m[@"name"] caseInsensitiveCompare:@"FalloutNV.esm"] == NSOrderedSame) return;   // the game itself stays on
-    m[@"active"] = @([v boolValue]);
-}
-- (void)move:(NSInteger)dir {
-    NSInteger r = _table.selectedRow, to = r + dir;
-    if (r < 0 || to < 0 || to >= (NSInteger)_items.count) return;
-    NSMutableDictionary *a = _items[(NSUInteger)r], *b = _items[(NSUInteger)to];
-    if ([a[@"master"] boolValue] != [b[@"master"] boolValue]) return;   // masters always load before plugins
-    if (to == 0 || r == 0) return;                                          // FalloutNV.esm first
-    [_items exchangeObjectAtIndex:(NSUInteger)r withObjectAtIndex:(NSUInteger)to];
-    [_table reloadData];
-    [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)to] byExtendingSelection:NO];
-}
-- (void)setAll:(BOOL)on {
-    for (NSMutableDictionary *m in _items) m[@"active"] = @(on || [m[@"name"] caseInsensitiveCompare:@"FalloutNV.esm"] == NSOrderedSame);
-    [_table reloadData];
-}
-- (void)tickAll:(id)s { (void)s; [self setAll:YES]; }
-- (void)untickAll:(id)s { (void)s; [self setAll:NO]; }
-- (void)up:(id)s { (void)s; [self move:-1]; }
-- (void)down:(id)s { (void)s; [self move:1]; }
-- (void)save {
-    NSMutableArray *lines = [NSMutableArray arrayWithObject:@"# This file is used by Fallout: New Vegas to keep track of your downloaded content."];
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSDate *base = [NSDate dateWithTimeIntervalSince1970:1224000000];   // Oct 2008, one minute apart in load order
-    NSUInteger i = 0, active = 0;
-    for (NSDictionary *m in _items) {
-        if ([m[@"active"] boolValue]) { [lines addObject:m[@"name"]]; active++; }
-        NSString *p = [FNVMods.dataDir stringByAppendingPathComponent:m[@"name"]];
-        [fm setAttributes:@{NSFileModificationDate: [base dateByAddingTimeInterval:60.0 * i++]} ofItemAtPath:p error:nil];
-    }
-    [fm createDirectoryAtPath:FNVMods.pluginsTxt.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
-    NSString *s = [[lines componentsJoinedByString:@"\r\n"] stringByAppendingString:@"\r\n"];
-    NSError *e = nil;
-    // the list as it was stays next to it (plugins.prev.txt) whenever the new one differs
-    NSString *old = [NSString stringWithContentsOfFile:FNVMods.pluginsTxt encoding:NSWindowsCP1252StringEncoding error:nil];
-    if (old && ![old isEqualToString:s])
-        [old writeToFile:[FNVMods.pluginsTxt.stringByDeletingPathExtension stringByAppendingString:@".prev.txt"] atomically:YES encoding:NSWindowsCP1252StringEncoding error:nil];
-    if (![s writeToFile:FNVMods.pluginsTxt atomically:YES encoding:NSWindowsCP1252StringEncoding error:&e])
-        rt_log("[launcher] can't write plugins.txt: %s", e.localizedDescription.UTF8String);
-    rt_log("[launcher] load order: %lu files, %lu active", (unsigned long)_items.count, (unsigned long)active);
-}
 @end
 
-// ---- INI: every setting of FalloutPrefs.ini and Fallout.ini, editable (what you'd otherwise edit by hand)
 @interface FNVIni : NSObject <NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate>
 @property NSArray<NSMutableDictionary *> *all, *shown;   // file, section, key, value, edited
 @property NSTableView *table;
@@ -429,7 +298,10 @@ int fnv_launcher(void) {
             quit.keyEquivalent = @"\033";
             NSButton *play = [NSButton buttonWithTitle:@"Play" target:L action:@selector(play:)];
             play.keyEquivalent = @"\r";
-            NSStackView *buttons = [NSStackView stackViewWithViews:@[quit, play]];
+            __attribute__((objc_precise_lifetime)) FNVModsLink *mods = [FNVModsLink new];   // the button does not keep its target
+            NSButton *mgrb = [NSButton buttonWithTitle:@"Mods…" target:mods action:@selector(openManager:)];
+            mgrb.toolTip = @"Opens FNV Mod Manager: install mods, set the load order, turn plugins on and off.";
+            NSStackView *buttons = [NSStackView stackViewWithViews:@[mgrb, quit, play]];
             NSTextField *title = [NSTextField labelWithString:@"Fallout: New Vegas"];
             title.font = [NSFont boldSystemFontOfSize:18];
             NSTextField *note = [NSTextField labelWithString:@"Quality presets replace your graphics settings with the game's own Low to Ultra (VeryHigh.ini) values."];
@@ -438,39 +310,6 @@ int fnv_launcher(void) {
             settings.orientation = NSUserInterfaceLayoutOrientationVertical;
             settings.alignment = NSLayoutAttributeLeading; settings.spacing = 14;
             settings.edgeInsets = NSEdgeInsetsMake(14, 12, 12, 12);
-
-            // Mods
-            FNVMods *mods = [FNVMods new];
-            NSTableView *mt = [NSTableView new];
-            NSTableColumn *on = column(@"on", @"", 24, YES);
-            NSButtonCell *cb = [NSButtonCell new]; cb.buttonType = NSButtonTypeSwitch; cb.title = @""; on.dataCell = cb;
-            [mt addTableColumn:on];
-            [mt addTableColumn:column(@"idx", @"Index", 44, NO)];
-            [mt addTableColumn:column(@"name", @"Plugin", 330, NO)];
-            [mt addTableColumn:column(@"status", @"Works here", 80, NO)];
-            mt.dataSource = mods; mt.delegate = mods; mt.usesAlternatingRowBackgroundColors = YES; mods.table = mt;
-            NSTextView *det = [NSTextView new];
-            det.editable = NO; det.font = [NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightRegular];
-            det.string = @"Select a mod to see what it needs.";
-            det.minSize = NSMakeSize(0, 0); det.maxSize = NSMakeSize(1e7, 1e7); det.verticallyResizable = YES;
-            det.autoresizingMask = NSViewWidthSizable; det.textContainer.widthTracksTextView = YES;
-            NSScrollView *detScroll = [NSScrollView new];
-            detScroll.documentView = det; detScroll.hasVerticalScroller = YES; detScroll.borderType = NSBezelBorder;
-            detScroll.translatesAutoresizingMaskIntoConstraints = NO;
-            [detScroll.heightAnchor constraintEqualToConstant:130].active = YES;
-            [detScroll.widthAnchor constraintGreaterThanOrEqualToConstant:520].active = YES;
-            det.frame = NSMakeRect(0, 0, 520, 130);
-            mods.details = det;
-            NSButton *upb = [NSButton buttonWithTitle:@"Move Up" target:mods action:@selector(up:)];
-            NSButton *dnb = [NSButton buttonWithTitle:@"Move Down" target:mods action:@selector(down:)];
-            NSButton *allb = [NSButton buttonWithTitle:@"Tick All" target:mods action:@selector(tickAll:)];
-            NSButton *noneb = [NSButton buttonWithTitle:@"Untick All" target:mods action:@selector(untickAll:)];
-            NSButton *mgrb = [NSButton buttonWithTitle:@"Mod Manager…" target:mods action:@selector(openManager:)];
-            NSTextField *mnote = [NSTextField labelWithString:@"Masters (.esm) load first, then plugins (.esp), in the order shown. Saved when you press Play. \"Works here\": Ready, Partial or Not yet, from the script-extender commands the mod calls."];
-            mnote.font = [NSFont systemFontOfSize:11]; mnote.textColor = NSColor.secondaryLabelColor;
-            NSStackView *modsView = [NSStackView stackViewWithViews:@[scrolled(mt, 190), [NSStackView stackViewWithViews:@[upb, dnb, allb, noneb, mgrb]], detScroll, mnote]];
-            modsView.orientation = NSUserInterfaceLayoutOrientationVertical; modsView.alignment = NSLayoutAttributeLeading;
-            modsView.edgeInsets = NSEdgeInsetsMake(12, 12, 12, 12);
 
             // INI
             FNVIni *inis = [[FNVIni alloc] initWithPrefs:prefs ini:ini];
@@ -488,8 +327,8 @@ int fnv_launcher(void) {
             iniView.edgeInsets = NSEdgeInsetsMake(12, 12, 12, 12);
 
             NSTabView *tabs = [NSTabView new];
-            NSArray *tabViews = @[settings, modsView, iniView], *tabNames = @[@"Settings", @"Mods", @"INI"];
-            for (NSUInteger i = 0; i < 3; i++) {
+            NSArray *tabViews = @[settings, iniView], *tabNames = @[@"Settings", @"INI"];
+            for (NSUInteger i = 0; i < tabViews.count; i++) {
                 NSTabViewItem *ti = [NSTabViewItem tabViewItemWithViewController:[NSViewController new]];
                 ti.viewController.view = tabViews[i]; ti.label = tabNames[i];
                 [tabs addTabViewItem:ti];
@@ -527,7 +366,6 @@ int fnv_launcher(void) {
             }
             NSUInteger edits = [inis applyToPrefs:prefs ini:ini];
             if (edits) rt_log("[launcher] %lu INI settings changed", (unsigned long)edits);
-            [mods save];
             NSArray<NSString *> *wh = [L.resolution.titleOfSelectedItem componentsSeparatedByString:@" × "];
             NSDictionary<NSString *, NSString *> *disp = @{
                 @"iSize W": wh[0], @"iSize H": wh[1],

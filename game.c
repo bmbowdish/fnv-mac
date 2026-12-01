@@ -327,17 +327,30 @@ int main(int argc, char **argv) {
     find_game_dir();
     ensure_display_ini();
 #ifdef WITH_FME
-    if (getenv("FNV_COMPAT_REPORT")) {   // testing: the mod manager's compatibility report for every plugin, to the log
-        char dir[1200]; snprintf(dir, sizeof dir, "%s/Data", rt_game_dir);
+    if (getenv("FNV_COMPAT_REPORT")) {
+        // What each plugin's scripts need from the script extenders, against what this build has. To the log; or,
+        // when the variable holds a path, to that file for the mod manager: a line "@@ <plugin>\t<status>" and then
+        // that plugin's report, for every plugin in Data.
+        const char *out = getenv("FNV_COMPAT_REPORT"); FILE *of = *out == '/' ? fopen(out, "w") : NULL;
+        char dir[1200], last_run[1200]; snprintf(dir, sizeof dir, "%s/Data", rt_game_dir);
+        snprintf(last_run, sizeof last_run, "%s/fme_missing.tsv", rt_data_dir);
         DIR *d = opendir(dir); struct dirent *de;
         while (d && (de = readdir(d))) {
-            size_t l = strlen(de->d_name); if (l < 5 || strcasecmp(de->d_name + l - 4, ".esp")) continue;
+            size_t l = strlen(de->d_name); if (l < 5 || (strcasecmp(de->d_name + l - 4, ".esp") && (!of || strcasecmp(de->d_name + l - 4, ".esm")))) continue;
             char p[1500]; snprintf(p, sizeof p, "%s/%s", dir, de->d_name);
             FMECompat *c = calloc(1, sizeof *c);
-            if (fme_compat_scan(p, c)) rt_log("[compat] %s: %s\n%s", de->d_name, (const char *[]){"Ready", "Ready", "Partial", "Not yet"}[c->status], c->report);
+            int ok = fme_compat_scan(p, c);
+            const char *st = ok ? (const char *[]){"Ready", "Ready", "Partial", "Not yet"}[c->status] : "?";
+            if (!of) { if (ok) rt_log("[compat] %s: %s\n%s", de->d_name, st, c->report); }
+            else {
+                fprintf(of, "@@ %s\t%s\n%s\n", de->d_name, st, ok ? c->report : "The file could not be read.");
+                char last[2048]; int n = ok ? fme_compat_last_run(last_run, de->d_name, last, sizeof last) : 0;
+                if (n) fprintf(of, "Last run, its scripts called %d commands that aren't available yet:\n%s\n", n, last);
+            }
             free(c);
         }
         if (d) closedir(d);
+        if (of) fclose(of);
         return 0;
     }
 #endif
