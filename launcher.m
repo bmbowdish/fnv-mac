@@ -130,6 +130,63 @@ static NSString *preset_file(NSString *p) {   // the game folder's preset ini (U
     return nil;
 }
 
+// a settings folder the player has used: saves, or a load order
+static BOOL has_player_data(NSString *dir) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *saves = [dir stringByAppendingPathComponent:@"My Games/FalloutNV/Saves"];
+    return [fm contentsOfDirectoryAtPath:saves error:nil].count > 0 ||
+           [fm fileExistsAtPath:[dir stringByAppendingPathComponent:@"FalloutNV/plugins.txt"]];
+}
+// everything in from, over what the game made in to on its own (a default Fallout.ini, caches): to has no saves or
+// load order of its own
+static void copy_player_data(NSString *from, NSString *to) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSDirectoryEnumerator *e = [fm enumeratorAtPath:from];
+    int files = 0, failed = 0;
+    for (NSString *rel in e) {
+        NSString *src = [from stringByAppendingPathComponent:rel], *dst = [to stringByAppendingPathComponent:rel];
+        if ([e.fileAttributes[NSFileType] isEqual:NSFileTypeDirectory]) {
+            [fm createDirectoryAtPath:dst withIntermediateDirectories:YES attributes:nil error:nil];
+            continue;
+        }
+        [fm removeItemAtPath:dst error:nil];
+        if ([fm copyItemAtPath:src toPath:dst error:nil]) files++;
+        else failed++;
+    }
+    rt_log("[launcher] copied %d files from %s to %s (%d failed)", files, from.UTF8String, to.UTF8String, failed);
+}
+// At startup: the port's folder is in use but holds no saves or load order, and Application Support does (where they
+// were kept before the port's folder could be used). Asked once; the answer is remembered.
+static void offer_copy_at_start(void) {
+    if (getenv("FNV_DATA_DIR") || !fnv_port_userdata()[0] || strcmp(rt_data_dir, fnv_port_userdata())) return;
+    NSString *to = @(rt_data_dir), *from = @(fnv_app_support_dir());
+    if (has_player_data(to) || !has_player_data(from)) return;
+    CFPropertyListRef asked = CFPreferencesCopyAppValue(CFSTR("FNVDataCopyAsked"), DATA_DOMAIN);
+    if (asked) {
+        CFRelease(asked);
+        return;
+    }
+    [NSApplication sharedApplication];
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+    [NSApp activateIgnoringOtherApps:YES];
+    NSAlert *a = [NSAlert new];
+    a.messageText = @"Copy your settings and saves?";
+    a.informativeText = [NSString
+        stringWithFormat:@"Settings and saves are now kept in %@, which is empty. Your earlier ones are in %@. Copy them "
+                         @"over? The originals stay where they are. (Settings and saves, in the launcher, switches "
+                         @"between the two.)",
+                         to, from];
+    [a addButtonWithTitle:@"Copy"];
+    [a addButtonWithTitle:@"Start Fresh"];
+    NSModalResponse r = [a runModal];
+    CFPreferencesSetAppValue(CFSTR("FNVDataCopyAsked"), kCFBooleanTrue, DATA_DOMAIN);
+    CFPreferencesAppSynchronize(DATA_DOMAIN);
+    if (r == NSAlertFirstButtonReturn) {
+        copy_player_data(from, to);
+        fnv_display_ini();
+    }
+}
+
 @interface FNVLauncher : NSObject
 @property NSWindow *window;
 @property NSPopUpButton *quality, *resolution, *mode, *upscale, *scale, *data;
@@ -139,13 +196,6 @@ static NSString *preset_file(NSString *p) {   // the game folder's preset ini (U
 @property BOOL fresh;   // settings moved to an empty folder: the quality preset is applied again
 @end
 @implementation FNVLauncher
-// a settings folder the player has used: saves, or a load order
-static BOOL has_player_data(NSString *dir) {
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *saves = [dir stringByAppendingPathComponent:@"My Games/FalloutNV/Saves"];
-    return [fm contentsOfDirectoryAtPath:saves error:nil].count > 0 ||
-           [fm fileExistsAtPath:[dir stringByAppendingPathComponent:@"FalloutNV/plugins.txt"]];
-}
 // "Settings and saves" changed: the folder is switched now (so "Mods…" opens the manager on it), copying what the old
 // one holds when the new one has nothing yet and the player agrees; the originals stay.
 - (void)dataChanged:(NSPopUpButton *)p {
@@ -168,20 +218,7 @@ static BOOL has_player_data(NSString *dir) {
             return;
         }
         if (r == NSAlertFirstButtonReturn) {
-            // everything, over what the game made there on its own (a default Fallout.ini): the folder has no saves
-            // or load order of its own
-            NSDirectoryEnumerator *e = [fm enumeratorAtPath:from];
-            int files = 0;
-            for (NSString *rel in e) {
-                NSString *src = [from stringByAppendingPathComponent:rel], *dst = [to stringByAppendingPathComponent:rel];
-                if ([e.fileAttributes[NSFileType] isEqual:NSFileTypeDirectory]) {
-                    [fm createDirectoryAtPath:dst withIntermediateDirectories:YES attributes:nil error:nil];
-                    continue;
-                }
-                [fm removeItemAtPath:dst error:nil];
-                if ([fm copyItemAtPath:src toPath:dst error:nil]) files++;
-            }
-            rt_log("[launcher] copied %d files from %s", files, from.UTF8String);
+            copy_player_data(from, to);
         } else
             self.fresh = YES;
     }
@@ -410,6 +447,7 @@ int fnv_launcher(void) {
             @"FNVUpscaling" : @"Temporal",
             @"FNVRenderScale" : @"Quality (67%)"
         }];
+        offer_copy_at_start();
         const char *env = getenv("FNV_LAUNCHER");
         BOOL show = env ? atoi(env) != 0
                         : [d boolForKey:@"FNVShowLauncher"] || (NSEvent.modifierFlags & NSEventModifierFlagOption);
