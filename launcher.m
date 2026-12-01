@@ -139,6 +139,13 @@ static NSString *preset_file(NSString *p) {   // the game folder's preset ini (U
 @property BOOL fresh;   // settings moved to an empty folder: the quality preset is applied again
 @end
 @implementation FNVLauncher
+// a settings folder the player has used: saves, or a load order
+static BOOL has_player_data(NSString *dir) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *saves = [dir stringByAppendingPathComponent:@"My Games/FalloutNV/Saves"];
+    return [fm contentsOfDirectoryAtPath:saves error:nil].count > 0 ||
+           [fm fileExistsAtPath:[dir stringByAppendingPathComponent:@"FalloutNV/plugins.txt"]];
+}
 // "Settings and saves" changed: the folder is switched now (so "Mods…" opens the manager on it), copying what the old
 // one holds when the new one has nothing yet and the player agrees; the originals stay.
 - (void)dataChanged:(NSPopUpButton *)p {
@@ -147,8 +154,7 @@ static NSString *preset_file(NSString *p) {   // the game folder's preset ini (U
     if (!to.length || [to isEqual:from]) return;
     NSFileManager *fm = NSFileManager.defaultManager;
     [fm createDirectoryAtPath:to withIntermediateDirectories:YES attributes:nil error:nil];
-    if (![fm fileExistsAtPath:[to stringByAppendingPathComponent:@"My Games"]] &&
-        [fm fileExistsAtPath:[from stringByAppendingPathComponent:@"My Games"]]) {
+    if (!has_player_data(to) && has_player_data(from)) {
         NSAlert *a = [NSAlert new];
         a.messageText = @"Copy your settings and saves?";
         a.informativeText = [NSString
@@ -162,11 +168,20 @@ static NSString *preset_file(NSString *p) {   // the game folder's preset ini (U
             return;
         }
         if (r == NSAlertFirstButtonReturn) {
-            for (NSString *n in [fm contentsOfDirectoryAtPath:from error:nil]) {
-                NSString *dst = [to stringByAppendingPathComponent:n];
-                if (![fm fileExistsAtPath:dst])
-                    [fm copyItemAtPath:[from stringByAppendingPathComponent:n] toPath:dst error:nil];
+            // everything, over what the game made there on its own (a default Fallout.ini): the folder has no saves
+            // or load order of its own
+            NSDirectoryEnumerator *e = [fm enumeratorAtPath:from];
+            int files = 0;
+            for (NSString *rel in e) {
+                NSString *src = [from stringByAppendingPathComponent:rel], *dst = [to stringByAppendingPathComponent:rel];
+                if ([e.fileAttributes[NSFileType] isEqual:NSFileTypeDirectory]) {
+                    [fm createDirectoryAtPath:dst withIntermediateDirectories:YES attributes:nil error:nil];
+                    continue;
+                }
+                [fm removeItemAtPath:dst error:nil];
+                if ([fm copyItemAtPath:src toPath:dst error:nil]) files++;
             }
+            rt_log("[launcher] copied %d files from %s", files, from.UTF8String);
         } else
             self.fresh = YES;
     }
