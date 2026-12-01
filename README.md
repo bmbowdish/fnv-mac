@@ -24,8 +24,8 @@ This repository holds the port itself. The rest are git submodules, each with it
 ## What you need
 
 - An Apple Silicon Mac, macOS 14 or later, with the Xcode command line tools.
-- Python 3 with `capstone` (for the translator) and `lief` (for `make app`, which takes the app's icon from the
-  game's executable; `make app APP_ICON=picture.png` uses a picture of yours instead and needs no `lief`).
+- Python 3 with the packages `capstone` (for the translator) and `lief` (for `make app`, which takes the app's icon
+  from the game's executable), installed in a virtual environment as the steps below show.
 - Your own copy of the game for PC, version 1.4.0.525, from GOG (the Steam release is untested).
 
 ## Install
@@ -36,20 +36,37 @@ builds it from their own copy of the game.
 1. Get the game's folder onto the Mac. It is the folder with `FalloutNV.exe` and `Data` in it, from an installed
    GOG copy (installed on a Windows PC and copied over, or unpacked from the GOG installer on the Mac). The port
    only reads it; saves and settings are kept elsewhere.
-2. Install the Xcode command line tools (`xcode-select --install`) and the two Python packages
-   (`python3 -m pip install capstone lief`).
-3. Build the app:
+2. Install the Xcode command line tools (`xcode-select --install`).
+3. Get the code, and give the build its own Python with the two packages it needs. They are Python packages from
+   PyPI: a Python from Homebrew refuses `pip install` outside an environment of its own, and `brew install capstone`
+   installs the disassembler, not the Python package the translator imports.
 
    ```
    git clone https://github.com/bmbowdish/fnv-mac && cd fnv-mac
    git submodule update --init framework extension
    git -C framework submodule update --init --recursive third_party/dxvk third_party/dxbc-spirv third_party/spirv-cross
-   make gen  GAME_DIR="/path/to/Fallout New Vegas"   # translate the executable and its DLLs to C
-   make boot GAME_DIR="/path/to/Fallout New Vegas"   # build build/FalloutNV
-   make app  GAME_DIR="/path/to/Fallout New Vegas"   # build build/Fallout New Vegas.app
+   python3 -m venv .venv
+   .venv/bin/pip install capstone lief
    ```
 
-   The first build takes a while: the whole game is translated and compiled.
+   Then say where the game and that Python are, once, in a file named `local.mk` in this folder:
+
+   ```
+   GAME_DIR = /path/to/Fallout New Vegas
+   PYTHON   = .venv/bin/python3
+   ```
+
+   and build:
+
+   ```
+   make gen     # translate the executable and its DLLs to C
+   make boot    # build build/FalloutNV
+   make app     # build build/Fallout New Vegas.app
+   ```
+
+   The first build takes a while: the whole game is translated and compiled. If `lief` will not install on your
+   Python, leave it out and add `APP_ICON = /path/to/Fallout New Vegas/FalloutNV.ico` to `local.mk` (any picture
+   works).
 4. Move `build/Fallout New Vegas.app` wherever you like (`Applications`, for one) and open it. The first time, it
    asks for the game folder and remembers it. Because the app is built on your Mac and not notarized, macOS may ask
    you to confirm opening it (right-click the app, Open).
@@ -58,13 +75,13 @@ builds it from their own copy of the game.
 
 ## Build notes
 
-`GAME_DIR` is the game folder; it can also be set in a `local.mk` file. The game folder is looked for, in order:
+`GAME_DIR` and `PYTHON` can also be given on the `make` command line. The game folder is looked for, in order:
 where `FNV_GAME_DIR` points, the folder chosen before, the folders above the program, the build's `GAME_DIR`, and
 then a folder panel asks. Run `make gen` again after changing `hooks.txt`, `patches.txt`, `native.txt` or the
 function lists. Settings and saves go to `~/Library/Application Support/fnv-recomp` (`My Games/FalloutNV` inside it,
 as on Windows).
 
-The second `git` line fetches what the framework's Direct3D 9 on Metal backend is compiled against (DXVK's Windows
+The third `git` line fetches what the framework's Direct3D 9 on Metal backend is compiled against (DXVK's Windows
 and DirectX headers, and the two shader translation libraries).
 
 Without the `extension/` submodule the port builds with no script extension. The `decomp/` submodule is only needed

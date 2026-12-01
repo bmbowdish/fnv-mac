@@ -16,3 +16,4 @@ loop_env*
 loop_timeout*
 .DS_Store
 msl/
+.venv/
