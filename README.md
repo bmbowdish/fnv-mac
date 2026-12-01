@@ -59,10 +59,13 @@ builds it from their own copy of the game.
    and build:
 
    ```
-   make gen     # translate the executable and its DLLs to C
-   make boot    # build build/FalloutNV
-   make app     # build build/Fallout New Vegas.app
+   make gen
+   make boot
+   make app
    ```
+
+   `make gen` translates the executable and its DLLs to C, `make boot` builds `build/FalloutNV`, and `make app`
+   builds `build/Fallout New Vegas.app`.
 
    The first build takes a while: the whole game is translated and compiled. If `lief` will not install on your
    Python, leave it out and add `APP_ICON = /path/to/Fallout New Vegas/FalloutNV.ico` to `local.mk` (any picture
