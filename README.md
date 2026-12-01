@@ -24,7 +24,8 @@ This repository holds the port itself. The rest are git submodules, each with it
 ## What you need
 
 - An Apple Silicon Mac, macOS 14 or later, with the Xcode command line tools.
-- Python 3 with `capstone` (for the translator).
+- Python 3 with `capstone` (for the translator) and `lief` (for `make app`, which takes the app's icon from the
+  game's executable; `make app APP_ICON=picture.png` uses a picture of yours instead and needs no `lief`).
 - Your own copy of the game for PC, version 1.4.0.525, from GOG (the Steam release is untested).
 
 ## Build

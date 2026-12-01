@@ -10,3 +10,9 @@ shots/
 .trigger/
 __pycache__/
 _to_delete/
+autoloop.sh
+winctl.sh
+loop_env*
+loop_timeout*
+.DS_Store
+msl/

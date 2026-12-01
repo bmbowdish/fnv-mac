@@ -26,18 +26,45 @@ int fnv_launcher(void);   // launcher.m: the startup settings window (0: quit)
 void fnv_fastload_start(void);   // fastload.c: archives and plugins read ahead in parallel
 
 // The game folder: FNV_GAME_DIR, else the folder the Makefile was built against (dev builds), else next to the app.
+// The game folder (the one with FalloutNV.exe and Data), from the first of these that has the game in it:
+// FNV_GAME_DIR; the folder chosen before (game_dir.txt in the port's settings folder); the folder the app or binary
+// is in, or one of its parents; the folder a dev build's Makefile pointed at; and failing all of those the player is
+// asked for it (launcher.m), once.
+int fnv_ask_game_dir(char *out, size_t n);   // launcher.m: a folder panel; 0 when cancelled
+static void mkdirs(const char *path);
+static int has_game(const char *dir) { char p[PATH_MAX + 32]; snprintf(p, sizeof p, "%s/FalloutNV.exe", dir); return access(p, R_OK) == 0; }
 static void find_game_dir(void) {
     const char *env = getenv("FNV_GAME_DIR");
-    char p[PATH_MAX];
+    char p[PATH_MAX], saved[PATH_MAX + 32];
     if (env && realpath(env, p)) { snprintf(rt_game_dir, sizeof rt_game_dir, "%s", p); return; }
-#ifdef FNV_DEV_GAME_DIR
-    char exe[PATH_MAX], q[PATH_MAX * 2]; uint32_t n = sizeof exe;   // a dev build: build/FalloutNV, GAME_DIR relative to build/..
-    if (_NSGetExecutablePath(exe, &n) == 0) {
-        snprintf(q, sizeof q, "%s/../%s", dirname(exe), FNV_DEV_GAME_DIR);
-        if (realpath(q, p)) { snprintf(rt_game_dir, sizeof rt_game_dir, "%s", p); return; }
+    snprintf(saved, sizeof saved, "%s/game_dir.txt", rt_data_dir);
+    FILE *f = fopen(saved, "r");
+    if (f) {
+        char line[PATH_MAX] = ""; if (fgets(line, sizeof line, f)) line[strcspn(line, "\r\n")] = 0;
+        fclose(f);
+        if (line[0] && has_game(line)) { snprintf(rt_game_dir, sizeof rt_game_dir, "%s", line); return; }
     }
+    char exe[PATH_MAX], q[PATH_MAX * 2]; uint32_t n = sizeof exe;
+    if (_NSGetExecutablePath(exe, &n) == 0 && realpath(exe, p)) {
+        char up[PATH_MAX]; snprintf(up, sizeof up, "%s", p);
+        for (int i = 0; i < 6; i++) {   // build/FalloutNV, or X.app/Contents/MacOS/FalloutNV inside the game folder
+            char *slash = strrchr(up, '/'); if (!slash || slash == up) break;
+            *slash = 0;
+            if (has_game(up)) { snprintf(rt_game_dir, sizeof rt_game_dir, "%s", up); return; }
+        }
+#ifdef FNV_DEV_GAME_DIR
+        snprintf(q, sizeof q, "%s/../%s", dirname(exe), FNV_DEV_GAME_DIR);   // GAME_DIR relative to build/..
+        if (realpath(q, p) && has_game(p)) { snprintf(rt_game_dir, sizeof rt_game_dir, "%s", p); return; }
 #endif
-    rt_fatal("set FNV_GAME_DIR to your Fallout: New Vegas folder (the one with FalloutNV.exe)");
+    }
+    (void)q;
+    if (fnv_ask_game_dir(p, sizeof p) && has_game(p)) {
+        snprintf(rt_game_dir, sizeof rt_game_dir, "%s", p);
+        mkdirs(rt_data_dir);
+        if ((f = fopen(saved, "w"))) { fprintf(f, "%s\n", p); fclose(f); }
+        return;
+    }
+    exit(0);   // the panel was cancelled: nothing to run
 }
 
 // called by rt_fatal before it aborts
@@ -295,9 +322,9 @@ int main(int argc, char **argv) {
     rt_game.docs_dir = "C:\\Users\\Player\\Documents";   // My Games\FalloutNV: Fallout.ini, saves
     rt_game.image = "orig.exe";
     rt_game.steam_app_id = 0;                             // GOG build: GalaxyWrp's steam_api exports run offline
-    find_game_dir();
     const char *home = getenv("HOME");
     snprintf(rt_data_dir, sizeof rt_data_dir, "%s/Library/Application Support/fnv-recomp", home ? home : "/tmp");
+    find_game_dir();
     ensure_display_ini();
 #ifdef WITH_FME
     if (getenv("FNV_COMPAT_REPORT")) {   // testing: the mod manager's compatibility report for every plugin, to the log

@@ -114,12 +114,21 @@ static NSButton *check(NSString *title, BOOL on) {
 @property NSMutableArray<NSMutableDictionary *> *items;   // name, active, master, status, report
 @property NSTableView *table;
 @property NSTextView *details;
+@property BOOL managerOpened;
 @end
 @implementation FNVMods
 + (NSString *)dataDir { return [@(rt_game_dir) stringByAppendingPathComponent:@"Data"]; }
 + (NSString *)pluginsTxt { return [NSString stringWithFormat:@"%s/FalloutNV/plugins.txt", rt_data_dir]; }
 - (instancetype)init {
     if (!(self = [super init])) return nil;
+    [self reload];
+    // back from the mod manager: what it installed or took out shows in the list
+    [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue
+                                                usingBlock:^(NSNotification *n) { (void)n; if (self.managerOpened) { self.managerOpened = NO; [self reload]; [self.table reloadData]; } }];
+    return self;
+}
+// the plugins in Data and which of them plugins.txt turns on
+- (void)reload {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *dir = FNVMods.dataDir;
     NSMutableArray *all = [NSMutableArray new];
@@ -169,7 +178,33 @@ static NSButton *check(NSString *title, BOOL on) {
 #endif
     }
     _items = all;
-    return self;
+}
+// The mod manager is its own app (github.com/bmbowdish/fnv-mac-mod-manager): looked for where FNV_MOD_MANAGER says,
+// next to this app, in the Applications folders, and (a dev build) in the project folder beside this one. It is told
+// where the game and the port's settings are.
+- (void)openManager:(id)s {
+    (void)s;
+    NSString *name = @"FNV Mod Manager.app", *here = NSBundle.mainBundle.bundlePath;
+    NSMutableArray<NSString *> *places = [NSMutableArray new];
+    const char *e = getenv("FNV_MOD_MANAGER"); if (e && *e) [places addObject:@(e)];
+    [places addObject:[here.stringByDeletingLastPathComponent stringByAppendingPathComponent:name]];
+    [places addObject:[here stringByAppendingPathComponent:name]];
+    [places addObject:[@"/Applications" stringByAppendingPathComponent:name]];
+    [places addObject:[[NSHomeDirectory() stringByAppendingPathComponent:@"Applications"] stringByAppendingPathComponent:name]];
+    [places addObject:[[here stringByAppendingPathComponent:@"../../fnv-mac-mod-manager/build"] stringByAppendingPathComponent:name].stringByStandardizingPath];
+    for (NSString *p in places) {
+        if (![NSFileManager.defaultManager fileExistsAtPath:p]) continue;
+        NSWorkspaceOpenConfiguration *c = [NSWorkspaceOpenConfiguration configuration];
+        c.arguments = @[@"--game", @(rt_game_dir), @"--data", @(rt_data_dir)];
+        c.createsNewApplicationInstance = YES;   // so a manager already open for another folder doesn't swallow the arguments
+        self.managerOpened = YES;
+        [NSWorkspace.sharedWorkspace openApplicationAtURL:[NSURL fileURLWithPath:p] configuration:c completionHandler:nil];
+        return;
+    }
+    NSAlert *a = [NSAlert new];
+    a.messageText = @"FNV Mod Manager was not found";
+    a.informativeText = @"It is a separate app. Get it from github.com/bmbowdish/fnv-mac-mod-manager and put it in Applications or next to this app.";
+    [a runModal];
 }
 - (void)tableViewSelectionDidChange:(NSNotification *)n {
     (void)n; NSInteger r = _table.selectedRow;
@@ -298,6 +333,30 @@ static NSTableColumn *column(NSString *ident, NSString *title, CGFloat w, BOOL e
 }
 
 // returns 0 to quit, 1 to play
+// The game folder isn't known yet: the player is asked for it (game.c remembers the answer).
+int fnv_ask_game_dir(char *out, size_t n) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        [NSApp activateIgnoringOtherApps:YES];
+        for (;;) {
+            NSOpenPanel *p = [NSOpenPanel openPanel];
+            p.canChooseDirectories = YES; p.canChooseFiles = NO; p.allowsMultipleSelection = NO;
+            p.message = @"Choose your Fallout: New Vegas folder (the one with FalloutNV.exe and Data).";
+            p.prompt = @"Choose";
+            if ([p runModal] != NSModalResponseOK || !p.URL) return 0;
+            NSString *dir = p.URL.path;
+            if ([NSFileManager.defaultManager fileExistsAtPath:[dir stringByAppendingPathComponent:@"FalloutNV.exe"]]) {
+                snprintf(out, n, "%s", dir.fileSystemRepresentation);
+                return 1;
+            }
+            NSAlert *a = [NSAlert new];
+            a.messageText = @"That folder has no FalloutNV.exe";
+            a.informativeText = @"Choose the folder the game is installed in: the one that holds FalloutNV.exe and the Data folder.";
+            [a runModal];
+        }
+    }
+}
 int fnv_launcher(void) {
     @autoreleasepool {
         NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
@@ -406,9 +465,10 @@ int fnv_launcher(void) {
             NSButton *dnb = [NSButton buttonWithTitle:@"Move Down" target:mods action:@selector(down:)];
             NSButton *allb = [NSButton buttonWithTitle:@"Tick All" target:mods action:@selector(tickAll:)];
             NSButton *noneb = [NSButton buttonWithTitle:@"Untick All" target:mods action:@selector(untickAll:)];
+            NSButton *mgrb = [NSButton buttonWithTitle:@"Mod Manager…" target:mods action:@selector(openManager:)];
             NSTextField *mnote = [NSTextField labelWithString:@"Masters (.esm) load first, then plugins (.esp), in the order shown. Saved when you press Play. \"Works here\": Ready, Partial or Not yet, from the script-extender commands the mod calls."];
             mnote.font = [NSFont systemFontOfSize:11]; mnote.textColor = NSColor.secondaryLabelColor;
-            NSStackView *modsView = [NSStackView stackViewWithViews:@[scrolled(mt, 190), [NSStackView stackViewWithViews:@[upb, dnb, allb, noneb]], detScroll, mnote]];
+            NSStackView *modsView = [NSStackView stackViewWithViews:@[scrolled(mt, 190), [NSStackView stackViewWithViews:@[upb, dnb, allb, noneb, mgrb]], detScroll, mnote]];
             modsView.orientation = NSUserInterfaceLayoutOrientationVertical; modsView.alignment = NSLayoutAttributeLeading;
             modsView.edgeInsets = NSEdgeInsetsMake(12, 12, 12, 12);
 
