@@ -13,12 +13,16 @@ void rt_cocoa_screen_pixels(int *w, int *h);
 
 typedef NSMutableArray<NSString *> Lines;
 
-static NSString *prefs_dir(void) { return [NSString stringWithFormat:@"%s/My Games/FalloutNV", rt_data_dir]; }
+static NSString *prefs_dir(void) {
+    return [NSString stringWithFormat:@"%s/My Games/FalloutNV", rt_data_dir];
+}
 static Lines *ini_load(NSString *path) {
     NSString *s = [NSString stringWithContentsOfFile:path encoding:NSWindowsCP1252StringEncoding error:nil];
     if (!s) return nil;
-    Lines *l = [[[s stringByReplacingOccurrencesOfString:@"\r" withString:@""] componentsSeparatedByString:@"\n"] mutableCopy];
-    while (l.count && l.lastObject.length == 0) [l removeLastObject];
+    Lines *l = [[[s stringByReplacingOccurrencesOfString:@"\r"
+                                              withString:@""] componentsSeparatedByString:@"\n"] mutableCopy];
+    while (l.count && l.lastObject.length == 0)
+        [l removeLastObject];
     return l;
 }
 static void ini_save(Lines *l, NSString *path) {
@@ -29,19 +33,25 @@ static void ini_save(Lines *l, NSString *path) {
 }
 static NSString *section_of(NSString *line) {   // "[Display]" -> "Display", else nil
     NSString *t = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-    return t.length > 2 && [t hasPrefix:@"["] && [t hasSuffix:@"]"] ? [t substringWithRange:NSMakeRange(1, t.length - 2)] : nil;
+    return t.length > 2 && [t hasPrefix:@"["] && [t hasSuffix:@"]"]
+               ? [t substringWithRange:NSMakeRange(1, t.length - 2)]
+               : nil;
 }
 static BOOL is_key(NSString *line, NSString *key) {
     NSRange eq = [line rangeOfString:@"="];
     if (eq.location == NSNotFound) return NO;
-    NSString *k = [[line substringToIndex:eq.location] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    NSString *k =
+        [[line substringToIndex:eq.location] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
     return [k caseInsensitiveCompare:key] == NSOrderedSame;
 }
 static NSString *ini_get(Lines *l, NSString *sec, NSString *key) {
     NSString *cur = nil;
     for (NSString *line in l) {
         NSString *s = section_of(line);
-        if (s) { cur = s; continue; }
+        if (s) {
+            cur = s;
+            continue;
+        }
         if (cur && [cur caseInsensitiveCompare:sec] == NSOrderedSame && is_key(line, key))
             return [line substringFromIndex:[line rangeOfString:@"="].location + 1];
     }
@@ -52,12 +62,24 @@ static void ini_set(Lines *l, NSString *sec, NSString *key, NSString *val) {
     NSInteger start = -1, last = -1;   // the section's header line, its last non-empty line
     for (NSInteger i = 0; i < (NSInteger)l.count; i++) {
         NSString *s = section_of(l[i]);
-        if (s) { if (start >= 0) break; if ([s caseInsensitiveCompare:sec] == NSOrderedSame) start = last = i; continue; }
+        if (s) {
+            if (start >= 0) break;
+            if ([s caseInsensitiveCompare:sec] == NSOrderedSame) start = last = i;
+            continue;
+        }
         if (start < 0) continue;
-        if (is_key(l[i], key)) { l[i] = entry; return; }
+        if (is_key(l[i], key)) {
+            l[i] = entry;
+            return;
+        }
         if ([l[i] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].length) last = i;
     }
-    if (start < 0) { if (l.count) [l addObject:@""]; [l addObject:[NSString stringWithFormat:@"[%@]", sec]]; [l addObject:entry]; return; }
+    if (start < 0) {
+        if (l.count) [l addObject:@""];
+        [l addObject:[NSString stringWithFormat:@"[%@]", sec]];
+        [l addObject:entry];
+        return;
+    }
     [l insertObject:entry atIndex:last + 1];
 }
 // every key of a preset file into l
@@ -65,15 +87,21 @@ static void ini_merge(Lines *l, Lines *preset) {
     NSString *cur = nil;
     for (NSString *line in preset) {
         NSString *s = section_of(line);
-        if (s) { cur = s; continue; }
+        if (s) {
+            cur = s;
+            continue;
+        }
         NSRange eq = [line rangeOfString:@"="];
         if (!cur || eq.location == NSNotFound) continue;
-        NSString *k = [[line substringToIndex:eq.location] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        NSString *k =
+            [[line substringToIndex:eq.location] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
         if (k.length) ini_set(l, cur, k, [line substringFromIndex:eq.location + 1]);
     }
 }
 
-static NSArray<NSString *> *presets(void) { return @[@"Low", @"Medium", @"High", @"Ultra"]; }
+static NSArray<NSString *> *presets(void) {
+    return @[ @"Low", @"Medium", @"High", @"Ultra" ];
+}
 static NSString *preset_file(NSString *p) {   // the game folder's preset ini (Ultra is VeryHigh.ini)
     NSString *name = [p isEqual:@"Ultra"] ? @"VeryHigh.ini" : [p.lowercaseString stringByAppendingString:@".ini"];
     NSString *dir = @(rt_game_dir);
@@ -88,9 +116,19 @@ static NSString *preset_file(NSString *p) {   // the game folder's preset ini (U
 @property NSButton *vsync, *havok, *show;
 @end
 @implementation FNVLauncher
-- (void)play:(id)sender { (void)sender; [NSApp stopModalWithCode:NSModalResponseOK]; }
-- (void)quit:(id)sender { (void)sender; [NSApp stopModalWithCode:NSModalResponseCancel]; }
-- (BOOL)windowShouldClose:(NSWindow *)w { (void)w; [NSApp stopModalWithCode:NSModalResponseCancel]; return YES; }
+- (void)play:(id)sender {
+    (void)sender;
+    [NSApp stopModalWithCode:NSModalResponseOK];
+}
+- (void)quit:(id)sender {
+    (void)sender;
+    [NSApp stopModalWithCode:NSModalResponseCancel];
+}
+- (BOOL)windowShouldClose:(NSWindow *)w {
+    (void)w;
+    [NSApp stopModalWithCode:NSModalResponseCancel];
+    return YES;
+}
 @end
 
 static NSTextField *label(NSString *s) {
@@ -115,23 +153,33 @@ static NSButton *check(NSString *title, BOOL on) {
     (void)s;
     NSString *name = @"FNV Mod Manager.app", *here = NSBundle.mainBundle.bundlePath;
     NSMutableArray<NSString *> *places = [NSMutableArray new];
-    const char *e = getenv("FNV_MOD_MANAGER"); if (e && *e) [places addObject:@(e)];
+    const char *e = getenv("FNV_MOD_MANAGER");
+    if (e && *e) [places addObject:@(e)];
     [places addObject:[here.stringByDeletingLastPathComponent stringByAppendingPathComponent:name]];
     [places addObject:[here stringByAppendingPathComponent:name]];
     [places addObject:[@"/Applications" stringByAppendingPathComponent:name]];
-    [places addObject:[[NSHomeDirectory() stringByAppendingPathComponent:@"Applications"] stringByAppendingPathComponent:name]];
-    [places addObject:[[here stringByAppendingPathComponent:@"../../fnv-mac-mod-manager/build"] stringByAppendingPathComponent:name].stringByStandardizingPath];
+    [places addObject:[[NSHomeDirectory() stringByAppendingPathComponent:@"Applications"]
+                          stringByAppendingPathComponent:name]];
+    [places addObject:[[here stringByAppendingPathComponent:@"../../fnv-mac-mod-manager/build"]
+                          stringByAppendingPathComponent:name]
+                          .stringByStandardizingPath];
     for (NSString *p in places) {
         if (![NSFileManager.defaultManager fileExistsAtPath:p]) continue;
         NSWorkspaceOpenConfiguration *c = [NSWorkspaceOpenConfiguration configuration];
-        c.arguments = @[@"--game", @(rt_game_dir), @"--data", @(rt_data_dir), @"--port", NSBundle.mainBundle.executablePath ?: @""];
-        c.createsNewApplicationInstance = YES;   // so a manager already open for another folder doesn't swallow the arguments
-        [NSWorkspace.sharedWorkspace openApplicationAtURL:[NSURL fileURLWithPath:p] configuration:c completionHandler:nil];
+        c.arguments = @[
+            @"--game", @(rt_game_dir), @"--data", @(rt_data_dir), @"--port", NSBundle.mainBundle.executablePath ?: @""
+        ];
+        c.createsNewApplicationInstance =
+            YES;   // so a manager already open for another folder doesn't swallow the arguments
+        [NSWorkspace.sharedWorkspace openApplicationAtURL:[NSURL fileURLWithPath:p]
+                                            configuration:c
+                                        completionHandler:nil];
         return;
     }
     NSAlert *a = [NSAlert new];
     a.messageText = @"FNV Mod Manager was not found";
-    a.informativeText = @"It is a separate app. Get it from github.com/bmbowdish/fnv-mac-mod-manager and put it in Applications or next to this app.";
+    a.informativeText =
+        @"It is a separate app. Get it from github.com/bmbowdish/fnv-mac-mod-manager and put it in Applications or next to this app.";
     [a runModal];
 }
 @end
@@ -144,44 +192,75 @@ static NSButton *check(NSString *title, BOOL on) {
 - (instancetype)initWithPrefs:(Lines *)prefs ini:(Lines *)ini {
     if (!(self = [super init])) return nil;
     NSMutableArray *a = [NSMutableArray new];
-    NSArray *files = ini ? @[@"FalloutPrefs.ini", @"Fallout.ini"] : @[@"FalloutPrefs.ini"];
-    NSArray *contents = ini ? @[prefs, ini] : @[prefs];
+    NSArray *files = ini ? @[ @"FalloutPrefs.ini", @"Fallout.ini" ] : @[ @"FalloutPrefs.ini" ];
+    NSArray *contents = ini ? @[ prefs, ini ] : @[ prefs ];
     for (NSUInteger f = 0; f < files.count; f++) {
         NSString *cur = nil;
         for (NSString *line in contents[f]) {
             NSString *sec = section_of(line);
-            if (sec) { cur = sec; continue; }
+            if (sec) {
+                cur = sec;
+                continue;
+            }
             NSRange eq = [line rangeOfString:@"="];
             if (!cur || eq.location == NSNotFound || [line hasPrefix:@";"]) continue;
-            NSString *k = [[line substringToIndex:eq.location] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+            NSString *k = [[line substringToIndex:eq.location]
+                stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
             if (!k.length) continue;
-            [a addObject:[@{@"file": files[f], @"section": cur, @"key": k, @"value": [line substringFromIndex:eq.location + 1], @"edited": @NO} mutableCopy]];
+            [a addObject:[@{
+                   @"file" : files[f],
+                   @"section" : cur,
+                   @"key" : k,
+                   @"value" : [line substringFromIndex:eq.location + 1],
+                   @"edited" : @NO
+               } mutableCopy]];
         }
     }
-    _all = a; _shown = a;
+    _all = a;
+    _shown = a;
     return self;
 }
 - (void)controlTextDidChange:(NSNotification *)n {
     NSString *q = [(NSSearchField *)n.object stringValue];
-    _shown = q.length ? [_all filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"key CONTAINS[cd] %@ OR section CONTAINS[cd] %@", q, q]] : _all;
+    _shown =
+        q.length
+            ? [_all
+                  filteredArrayUsingPredicate:[NSPredicate
+                                                  predicateWithFormat:@"key CONTAINS[cd] %@ OR section CONTAINS[cd] %@",
+                                                                      q, q]]
+            : _all;
     [_table reloadData];
 }
-- (NSInteger)numberOfRowsInTableView:(NSTableView *)t { (void)t; return (NSInteger)_shown.count; }
-- (id)tableView:(NSTableView *)t objectValueForTableColumn:(NSTableColumn *)c row:(NSInteger)r { (void)t; return _shown[(NSUInteger)r][c.identifier]; }
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)t {
+    (void)t;
+    return (NSInteger)_shown.count;
+}
+- (id)tableView:(NSTableView *)t objectValueForTableColumn:(NSTableColumn *)c row:(NSInteger)r {
+    (void)t;
+    return _shown[(NSUInteger)r][c.identifier];
+}
 - (void)tableView:(NSTableView *)t setObjectValue:(id)v forTableColumn:(NSTableColumn *)c row:(NSInteger)r {
     (void)t;
     if (![c.identifier isEqual:@"value"]) return;
     NSMutableDictionary *m = _shown[(NSUInteger)r];
     if ([m[@"value"] isEqual:v]) return;
-    m[@"value"] = [v description]; m[@"edited"] = @YES;
+    m[@"value"] = [v description];
+    m[@"edited"] = @YES;
 }
-- (BOOL)tableView:(NSTableView *)t shouldEditTableColumn:(NSTableColumn *)c row:(NSInteger)r { (void)t; (void)r; return [c.identifier isEqual:@"value"]; }
+- (BOOL)tableView:(NSTableView *)t shouldEditTableColumn:(NSTableColumn *)c row:(NSInteger)r {
+    (void)t;
+    (void)r;
+    return [c.identifier isEqual:@"value"];
+}
 - (NSUInteger)applyToPrefs:(Lines *)prefs ini:(Lines *)ini {
     NSUInteger n = 0;
     for (NSDictionary *m in _all) {
         if (![m[@"edited"] boolValue]) continue;
         Lines *l = [m[@"file"] isEqual:@"Fallout.ini"] ? ini : prefs;
-        if (l) { ini_set(l, m[@"section"], m[@"key"], m[@"value"]); n++; }
+        if (l) {
+            ini_set(l, m[@"section"], m[@"key"], m[@"value"]);
+            n++;
+        }
     }
     return n;
 }
@@ -189,7 +268,9 @@ static NSButton *check(NSString *title, BOOL on) {
 
 static NSScrollView *scrolled(NSTableView *t, CGFloat h) {
     NSScrollView *s = [NSScrollView new];
-    s.documentView = t; s.hasVerticalScroller = YES; s.borderType = NSBezelBorder;
+    s.documentView = t;
+    s.hasVerticalScroller = YES;
+    s.borderType = NSBezelBorder;
     s.translatesAutoresizingMaskIntoConstraints = NO;
     [s.heightAnchor constraintEqualToConstant:h].active = YES;
     [s.widthAnchor constraintGreaterThanOrEqualToConstant:520].active = YES;
@@ -197,7 +278,9 @@ static NSScrollView *scrolled(NSTableView *t, CGFloat h) {
 }
 static NSTableColumn *column(NSString *ident, NSString *title, CGFloat w, BOOL editable) {
     NSTableColumn *c = [[NSTableColumn alloc] initWithIdentifier:ident];
-    c.title = title; c.width = w; c.editable = editable;
+    c.title = title;
+    c.width = w;
+    c.editable = editable;
     return c;
 }
 
@@ -210,7 +293,9 @@ int fnv_ask_game_dir(char *out, size_t n) {
         [NSApp activateIgnoringOtherApps:YES];
         for (;;) {
             NSOpenPanel *p = [NSOpenPanel openPanel];
-            p.canChooseDirectories = YES; p.canChooseFiles = NO; p.allowsMultipleSelection = NO;
+            p.canChooseDirectories = YES;
+            p.canChooseFiles = NO;
+            p.allowsMultipleSelection = NO;
             p.message = @"Choose your Fallout: New Vegas folder (the one with FalloutNV.exe and Data).";
             p.prompt = @"Choose";
             if ([p runModal] != NSModalResponseOK || !p.URL) return 0;
@@ -221,7 +306,8 @@ int fnv_ask_game_dir(char *out, size_t n) {
             }
             NSAlert *a = [NSAlert new];
             a.messageText = @"That folder has no FalloutNV.exe";
-            a.informativeText = @"Choose the folder the game is installed in: the one that holds FalloutNV.exe and the Data folder.";
+            a.informativeText =
+                @"Choose the folder the game is installed in: the one that holds FalloutNV.exe and the Data folder.";
             [a runModal];
         }
     }
@@ -229,13 +315,18 @@ int fnv_ask_game_dir(char *out, size_t n) {
 int fnv_launcher(void) {
     @autoreleasepool {
         NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
-        [d registerDefaults:@{@"FNVShowLauncher": @YES, @"FNVHavokFix": @YES, @"FNVUpscaling": @"Temporal", @"FNVRenderScale": @"Quality (67%)"}];
+        [d registerDefaults:@{
+            @"FNVShowLauncher" : @YES,
+            @"FNVHavokFix" : @YES,
+            @"FNVUpscaling" : @"Temporal",
+            @"FNVRenderScale" : @"Quality (67%)"
+        }];
         const char *env = getenv("FNV_LAUNCHER");
         BOOL show = env ? atoi(env) != 0
                         : [d boolForKey:@"FNVShowLauncher"] || (NSEvent.modifierFlags & NSEventModifierFlagOption);
         NSString *prefsPath = [prefs_dir() stringByAppendingPathComponent:@"FalloutPrefs.ini"];
         NSString *iniPath = [prefs_dir() stringByAppendingPathComponent:@"Fallout.ini"];
-        Lines *prefs = ini_load(prefsPath) ?: [@[@"[Display]"] mutableCopy];
+        Lines *prefs = ini_load(prefsPath) ?: [@[ @"[Display]" ] mutableCopy];
         Lines *ini = ini_load(iniPath);
         NSString *applied = [d stringForKey:@"FNVPreset"];
 
@@ -248,14 +339,19 @@ int fnv_launcher(void) {
             [L.quality addItemsWithTitles:presets()];
             [L.quality selectItemWithTitle:applied ?: @"High"];
 
-            int sw = 1920, sh = 1080; rt_cocoa_screen_pixels(&sw, &sh);   // real pixels: a Retina display's full resolution
-            int cw = [ini_get(prefs, @"Display", @"iSize W") intValue] ?: 1280, ch = [ini_get(prefs, @"Display", @"iSize H") intValue] ?: 720;
-            static const int list[][2] = {{1280, 720}, {1280, 800}, {1366, 768}, {1440, 900}, {1600, 900}, {1680, 1050},
-                                          {1920, 1080}, {1920, 1200}, {2560, 1440}, {2560, 1600}, {3840, 2160}};
+            int sw = 1920, sh = 1080;
+            rt_cocoa_screen_pixels(&sw, &sh);   // real pixels: a Retina display's full resolution
+            int cw = [ini_get(prefs, @"Display", @"iSize W") intValue] ?: 1280,
+                ch = [ini_get(prefs, @"Display", @"iSize H") intValue] ?: 720;
+            static const int list[][2] = {{1280, 720},  {1280, 800},  {1366, 768},  {1440, 900},
+                                          {1600, 900},  {1680, 1050}, {1920, 1080}, {1920, 1200},
+                                          {2560, 1440}, {2560, 1600}, {3840, 2160}};
             NSMutableArray<NSString *> *res = [NSMutableArray new];
             for (size_t i = 0; i < sizeof list / sizeof *list; i++)
-                if (list[i][0] <= sw && list[i][1] <= sh) [res addObject:[NSString stringWithFormat:@"%d × %d", list[i][0], list[i][1]]];
-            NSString *native = [NSString stringWithFormat:@"%d × %d", sw, sh], *curr = [NSString stringWithFormat:@"%d × %d", cw, ch];
+                if (list[i][0] <= sw && list[i][1] <= sh)
+                    [res addObject:[NSString stringWithFormat:@"%d × %d", list[i][0], list[i][1]]];
+            NSString *native = [NSString stringWithFormat:@"%d × %d", sw, sh],
+                     *curr = [NSString stringWithFormat:@"%d × %d", cw, ch];
             if (![res containsObject:native]) [res addObject:native];
             L.resolution = [NSPopUpButton new];
             [L.resolution addItemsWithTitles:res];
@@ -264,33 +360,39 @@ int fnv_launcher(void) {
             // upscaling: the 3D scene rendered at a fraction of the resolution and enlarged with MetalFX; the HUD and
             // menus stay at full resolution
             L.upscale = [NSPopUpButton new];
-            [L.upscale addItemsWithTitles:@[@"Off", @"MetalFX Spatial", @"MetalFX Temporal"]];
+            [L.upscale addItemsWithTitles:@[ @"Off", @"MetalFX Spatial", @"MetalFX Temporal" ]];
             NSString *up = [d stringForKey:@"FNVUpscaling"];
             [L.upscale selectItemAtIndex:[up isEqual:@"Off"] ? 0 : [up isEqual:@"Spatial"] ? 1 : 2];
             L.scale = [NSPopUpButton new];
-            [L.scale addItemsWithTitles:@[@"Ultra Quality (77%)", @"Quality (67%)", @"Balanced (58%)", @"Performance (50%)"]];
+            [L.scale addItemsWithTitles:@[
+                @"Ultra Quality (77%)", @"Quality (67%)", @"Balanced (58%)", @"Performance (50%)"
+            ]];
             [L.scale selectItemWithTitle:[d stringForKey:@"FNVRenderScale"]];
             if (!L.scale.selectedItem) [L.scale selectItemAtIndex:1];
             L.mode = [NSPopUpButton new];
-            [L.mode addItemsWithTitles:@[@"Windowed", @"Fullscreen"]];
+            [L.mode addItemsWithTitles:@[ @"Windowed", @"Fullscreen" ]];
             [L.mode selectItemAtIndex:[ini_get(prefs, @"Display", @"bFull Screen") intValue] ? 1 : 0];
 
-            NSString *pi = ini_get(prefs, @"Display", @"iPresentInterval") ?: (ini ? ini_get(ini, @"Display", @"iPresentInterval") : nil);
+            NSString *pi = ini_get(prefs, @"Display", @"iPresentInterval")
+                               ?: (ini ? ini_get(ini, @"Display", @"iPresentInterval") : nil);
             L.vsync = check(@"VSync (frame rate capped at the display's refresh rate)", pi ? [pi intValue] != 0 : YES);
-            L.havok = check(@"High frame rate fixes (game clock and Havok physics above 60 fps)", [d boolForKey:@"FNVHavokFix"]);
-            L.show = check(@"Show this window at startup (otherwise hold Option while launching)", [d boolForKey:@"FNVShowLauncher"]);
+            L.havok = check(@"High frame rate fixes (game clock and Havok physics above 60 fps)",
+                            [d boolForKey:@"FNVHavokFix"]);
+            L.show = check(@"Show this window at startup (otherwise hold Option while launching)",
+                           [d boolForKey:@"FNVShowLauncher"]);
 
             NSGridView *grid = [NSGridView gridViewWithViews:@[
-                @[label(@"Quality:"), L.quality],
-                @[label(@"Resolution:"), L.resolution],
-                @[label(@"Display:"), L.mode],
-                @[label(@"Upscaling:"), L.upscale],
-                @[label(@"Render scale:"), L.scale],
-                @[NSGridCell.emptyContentView, L.vsync],
-                @[NSGridCell.emptyContentView, L.havok],
-                @[NSGridCell.emptyContentView, L.show],
+                @[ label(@"Quality:"), L.quality ],
+                @[ label(@"Resolution:"), L.resolution ],
+                @[ label(@"Display:"), L.mode ],
+                @[ label(@"Upscaling:"), L.upscale ],
+                @[ label(@"Render scale:"), L.scale ],
+                @[ NSGridCell.emptyContentView, L.vsync ],
+                @[ NSGridCell.emptyContentView, L.havok ],
+                @[ NSGridCell.emptyContentView, L.show ],
             ]];
-            grid.rowSpacing = 10; grid.columnSpacing = 8;
+            grid.rowSpacing = 10;
+            grid.columnSpacing = 8;
             [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
             [grid rowAtIndex:5].topPadding = 6;
 
@@ -298,17 +400,22 @@ int fnv_launcher(void) {
             quit.keyEquivalent = @"\033";
             NSButton *play = [NSButton buttonWithTitle:@"Play" target:L action:@selector(play:)];
             play.keyEquivalent = @"\r";
-            __attribute__((objc_precise_lifetime)) FNVModsLink *mods = [FNVModsLink new];   // the button does not keep its target
+            __attribute__((objc_precise_lifetime)) FNVModsLink *mods =
+                [FNVModsLink new];   // the button does not keep its target
             NSButton *mgrb = [NSButton buttonWithTitle:@"Mods…" target:mods action:@selector(openManager:)];
             mgrb.toolTip = @"Opens FNV Mod Manager: install mods, set the load order, turn plugins on and off.";
-            NSStackView *buttons = [NSStackView stackViewWithViews:@[mgrb, quit, play]];
+            NSStackView *buttons = [NSStackView stackViewWithViews:@[ mgrb, quit, play ]];
             NSTextField *title = [NSTextField labelWithString:@"Fallout: New Vegas"];
             title.font = [NSFont boldSystemFontOfSize:18];
-            NSTextField *note = [NSTextField labelWithString:@"Quality presets replace your graphics settings with the game's own Low to Ultra (VeryHigh.ini) values."];
-            note.font = [NSFont systemFontOfSize:11]; note.textColor = NSColor.secondaryLabelColor;
-            NSStackView *settings = [NSStackView stackViewWithViews:@[grid, note]];
+            NSTextField *note = [NSTextField
+                labelWithString:
+                    @"Quality presets replace your graphics settings with the game's own Low to Ultra (VeryHigh.ini) values."];
+            note.font = [NSFont systemFontOfSize:11];
+            note.textColor = NSColor.secondaryLabelColor;
+            NSStackView *settings = [NSStackView stackViewWithViews:@[ grid, note ]];
             settings.orientation = NSUserInterfaceLayoutOrientationVertical;
-            settings.alignment = NSLayoutAttributeLeading; settings.spacing = 14;
+            settings.alignment = NSLayoutAttributeLeading;
+            settings.spacing = 14;
             settings.edgeInsets = NSEdgeInsetsMake(14, 12, 12, 12);
 
             // INI
@@ -318,25 +425,34 @@ int fnv_launcher(void) {
             [it addTableColumn:column(@"section", @"Section", 100, NO)];
             [it addTableColumn:column(@"key", @"Setting", 190, NO)];
             [it addTableColumn:column(@"value", @"Value", 120, YES)];
-            it.dataSource = inis; it.delegate = inis; it.usesAlternatingRowBackgroundColors = YES; inis.table = it;
-            NSSearchField *search = [NSSearchField new]; search.placeholderString = @"Filter settings"; search.delegate = inis;
-            NSTextField *inote = [NSTextField labelWithString:@"Double-click a value to change it. Saved to My Games/FalloutNV when you press Play."];
-            inote.font = [NSFont systemFontOfSize:11]; inote.textColor = NSColor.secondaryLabelColor;
-            NSStackView *iniView = [NSStackView stackViewWithViews:@[search, scrolled(it, 260), inote]];
-            iniView.orientation = NSUserInterfaceLayoutOrientationVertical; iniView.alignment = NSLayoutAttributeLeading;
+            it.dataSource = inis;
+            it.delegate = inis;
+            it.usesAlternatingRowBackgroundColors = YES;
+            inis.table = it;
+            NSSearchField *search = [NSSearchField new];
+            search.placeholderString = @"Filter settings";
+            search.delegate = inis;
+            NSTextField *inote = [NSTextField
+                labelWithString:@"Double-click a value to change it. Saved to My Games/FalloutNV when you press Play."];
+            inote.font = [NSFont systemFontOfSize:11];
+            inote.textColor = NSColor.secondaryLabelColor;
+            NSStackView *iniView = [NSStackView stackViewWithViews:@[ search, scrolled(it, 260), inote ]];
+            iniView.orientation = NSUserInterfaceLayoutOrientationVertical;
+            iniView.alignment = NSLayoutAttributeLeading;
             iniView.edgeInsets = NSEdgeInsetsMake(12, 12, 12, 12);
 
             NSTabView *tabs = [NSTabView new];
-            NSArray *tabViews = @[settings, iniView], *tabNames = @[@"Settings", @"INI"];
+            NSArray *tabViews = @[ settings, iniView ], *tabNames = @[ @"Settings", @"INI" ];
             for (NSUInteger i = 0; i < tabViews.count; i++) {
                 NSTabViewItem *ti = [NSTabViewItem tabViewItemWithViewController:[NSViewController new]];
-                ti.viewController.view = tabViews[i]; ti.label = tabNames[i];
+                ti.viewController.view = tabViews[i];
+                ti.label = tabNames[i];
                 [tabs addTabViewItem:ti];
             }
             tabs.translatesAutoresizingMaskIntoConstraints = NO;
             [tabs.widthAnchor constraintGreaterThanOrEqualToConstant:580].active = YES;
 
-            NSStackView *stack = [NSStackView stackViewWithViews:@[title, tabs, buttons]];
+            NSStackView *stack = [NSStackView stackViewWithViews:@[ title, tabs, buttons ]];
             stack.orientation = NSUserInterfaceLayoutOrientationVertical;
             stack.alignment = NSLayoutAttributeLeading;
             stack.spacing = 14;
@@ -346,7 +462,8 @@ int fnv_launcher(void) {
 
             L.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 640, 480)
                                                    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
-                                                     backing:NSBackingStoreBuffered defer:NO];
+                                                     backing:NSBackingStoreBuffered
+                                                       defer:NO];
             L.window.title = @"Fallout: New Vegas";
             L.window.contentView = stack;
             L.window.delegate = (id<NSWindowDelegate>)L;
@@ -361,32 +478,46 @@ int fnv_launcher(void) {
             if (![preset isEqual:applied]) {
                 NSString *pf = preset_file(preset);
                 Lines *pl = pf ? ini_load(pf) : nil;
-                if (pl) { ini_merge(prefs, pl); [d setObject:preset forKey:@"FNVPreset"]; rt_log("[launcher] quality %s (%s)", preset.UTF8String, pf.lastPathComponent.UTF8String); }
-                else rt_log("[launcher] no preset file for %s in the game folder", preset.UTF8String);
+                if (pl) {
+                    ini_merge(prefs, pl);
+                    [d setObject:preset forKey:@"FNVPreset"];
+                    rt_log("[launcher] quality %s (%s)", preset.UTF8String, pf.lastPathComponent.UTF8String);
+                } else
+                    rt_log("[launcher] no preset file for %s in the game folder", preset.UTF8String);
             }
             NSUInteger edits = [inis applyToPrefs:prefs ini:ini];
             if (edits) rt_log("[launcher] %lu INI settings changed", (unsigned long)edits);
             NSArray<NSString *> *wh = [L.resolution.titleOfSelectedItem componentsSeparatedByString:@" × "];
             NSDictionary<NSString *, NSString *> *disp = @{
-                @"iSize W": wh[0], @"iSize H": wh[1],
-                @"bFull Screen": L.mode.indexOfSelectedItem == 1 ? @"1" : @"0",
-                @"iPresentInterval": L.vsync.state == NSControlStateValueOn ? @"1" : @"0",
+                @"iSize W" : wh[0],
+                @"iSize H" : wh[1],
+                @"bFull Screen" : L.mode.indexOfSelectedItem == 1 ? @"1" : @"0",
+                @"iPresentInterval" : L.vsync.state == NSControlStateValueOn ? @"1" : @"0",
             };
-            for (NSString *k in disp) { ini_set(prefs, @"Display", k, disp[k]); if (ini) ini_set(ini, @"Display", k, disp[k]); }
+            for (NSString *k in disp) {
+                ini_set(prefs, @"Display", k, disp[k]);
+                if (ini) ini_set(ini, @"Display", k, disp[k]);
+            }
             ini_save(prefs, prefsPath);
             if (ini) ini_save(ini, iniPath);
             [d setBool:L.havok.state == NSControlStateValueOn forKey:@"FNVHavokFix"];
-            [d setObject:@[@"Off", @"Spatial", @"Temporal"][(NSUInteger)L.upscale.indexOfSelectedItem] forKey:@"FNVUpscaling"];
+            [d setObject:@[ @"Off", @"Spatial", @"Temporal" ][(NSUInteger)L.upscale.indexOfSelectedItem]
+                  forKey:@"FNVUpscaling"];
             [d setObject:L.scale.titleOfSelectedItem forKey:@"FNVRenderScale"];
             [d setBool:L.show.state == NSControlStateValueOn forKey:@"FNVShowLauncher"];
-            rt_log("[launcher] %s x %s, %s, vsync %s", wh[0].UTF8String, wh[1].UTF8String, L.mode.titleOfSelectedItem.UTF8String, disp[@"iPresentInterval"].UTF8String);
+            rt_log("[launcher] %s x %s, %s, vsync %s", wh[0].UTF8String, wh[1].UTF8String,
+                   L.mode.titleOfSelectedItem.UTF8String, disp[@"iPresentInterval"].UTF8String);
         }
         if (![d boolForKey:@"FNVHavokFix"] && !getenv("FNV_FPS_FIX")) setenv("FNV_FPS_FIX", "0", 1);
         // upscaling -> the renderer's settings (variables already set win: testing)
         if (!getenv("RT_RENDER_SCALE")) {
             NSString *up = [d stringForKey:@"FNVUpscaling"], *sc = [d stringForKey:@"FNVRenderScale"];
-            float k = [sc hasPrefix:@"Ultra"] ? 0.77f : [sc hasPrefix:@"Balanced"] ? 0.58f : [sc hasPrefix:@"Performance"] ? 0.5f : 0.67f;
-            char v[16]; snprintf(v, sizeof v, "%.2f", [up isEqual:@"Off"] ? 1.0f : k);
+            float k = [sc hasPrefix:@"Ultra"]         ? 0.77f
+                      : [sc hasPrefix:@"Balanced"]    ? 0.58f
+                      : [sc hasPrefix:@"Performance"] ? 0.5f
+                                                      : 0.67f;
+            char v[16];
+            snprintf(v, sizeof v, "%.2f", [up isEqual:@"Off"] ? 1.0f : k);
             setenv("RT_RENDER_SCALE", v, 1);
             if ([up isEqual:@"Spatial"] && !getenv("RT_TAA")) setenv("RT_TAA", "0", 1);
             rt_log("[launcher] upscaling %s, render scale %s", up.UTF8String, v);
