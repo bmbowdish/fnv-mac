@@ -17,3 +17,4 @@ loop_timeout*
 .DS_Store
 msl/
 .venv/
+userdata/

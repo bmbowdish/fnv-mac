@@ -442,6 +442,38 @@ static void load_timer_start(void) {
 }
 #endif
 
+// Settings, saves and caches: FNV_DATA_DIR when set; otherwise "userdata" in the port's own folder (the first folder
+// above the program holding a userdata folder, or the port's sources), so they stay with the build; and when the
+// program is somewhere else (an app copied to Applications), ~/Library/Application Support/fnv-recomp.
+static void pick_data_dir(void) {
+    const char *env = getenv("FNV_DATA_DIR");
+    if (env && *env) {
+        snprintf(rt_data_dir, sizeof rt_data_dir, "%s", env);
+        return;
+    }
+    char exe[PATH_MAX], real[PATH_MAX];
+    uint32_t n = sizeof exe;
+    if (_NSGetExecutablePath(exe, &n) == 0 && realpath(exe, real)) {
+        char *slash = strrchr(real, '/');
+        for (int up = 0; slash && slash != real && up < 6; up++) {
+            *slash = 0;   // real is now the folder up levels above the program's
+            char t[PATH_MAX + 32], a[PATH_MAX + 32], b[PATH_MAX + 32];
+            struct stat st;
+            snprintf(t, sizeof t, "%s/userdata", real);
+            snprintf(a, sizeof a, "%s/game.c", real);
+            snprintf(b, sizeof b, "%s/hooks.txt", real);
+            if ((!stat(t, &st) && S_ISDIR(st.st_mode)) || (!access(a, F_OK) && !access(b, F_OK))) {
+                snprintf(rt_data_dir, sizeof rt_data_dir, "%s", t);
+                mkdir(rt_data_dir, 0755);
+                return;
+            }
+            slash = strrchr(real, '/');
+        }
+    }
+    const char *home = getenv("HOME");
+    snprintf(rt_data_dir, sizeof rt_data_dir, "%s/Library/Application Support/fnv-recomp", home ? home : "/tmp");
+}
+
 int main(int argc, char **argv) {
     (void)argc;
     (void)argv;
@@ -452,8 +484,8 @@ int main(int argc, char **argv) {
     rt_game.docs_dir = "C:\\Users\\Player\\Documents";   // My Games\FalloutNV: Fallout.ini, saves
     rt_game.image = "orig.exe";
     rt_game.steam_app_id = 0;   // GOG build: GalaxyWrp's steam_api exports run offline
-    const char *home = getenv("HOME");
-    snprintf(rt_data_dir, sizeof rt_data_dir, "%s/Library/Application Support/fnv-recomp", home ? home : "/tmp");
+    pick_data_dir();
+    rt_log("[fnv] settings and saves: %s", rt_data_dir);
     find_game_dir();
     ensure_display_ini();
 #ifdef WITH_FME
