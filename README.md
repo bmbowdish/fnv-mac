@@ -1,0 +1,96 @@
+# Fallout: New Vegas for Apple Silicon Macs
+
+A native Apple Silicon port of Fallout: New Vegas (PC version 1.4.0.525). `FalloutNV.exe` and the DLLs it ships with
+are translated ahead of time to C by [Recomp-Framework](https://github.com/bmbowdish/Recomp-Framework)'s 32-bit
+Windows target, compiled for arm64 and linked with a native runtime: Direct3D 9 on Metal, DirectSound and DirectShow
+on CoreAudio, DirectInput on Cocoa. No emulator, Rosetta or Wine runs with the game.
+
+- **Work in progress.** The game runs; not everything is finished, and script extender support is partial.
+- **You need the game.** Nothing of the game is in this repository: no game files, no assets, no executables. The
+  build reads your own `FalloutNV.exe`, and the game reads your own `Data` folder.
+- **Not a way around buying the game.** It must not be used to play or share the game without a copy of your own.
+
+## Parts
+
+This repository holds the port itself. The rest are git submodules, each with its own license:
+
+| Folder | Repository | License | What it is |
+|---|---|---|---|
+| (this one) | fnv-mac | GPL-3.0-or-later | The game's settings for the runtime, the settings window, game fixes, the build |
+| `framework/` | [Recomp-Framework](https://github.com/bmbowdish/Recomp-Framework), branch `fnv-win32` | MIT | The static recompiler and the runtime |
+| `extension/` | [FNV-Mac-Extension](https://github.com/bmbowdish/FNV-Mac-Extension) | GPL-3.0-or-later | Script extender commands as native code (optional) |
+| `decomp/` | [fnv-decomp-4-mac](https://github.com/bmbowdish/fnv-decomp-4-mac), a fork of [momusdigital/fnv_decomp](https://github.com/momusdigital/fnv_decomp) | CC0 1.0 | The decompilation: the source of the function list (optional) |
+
+## What you need
+
+- An Apple Silicon Mac, macOS 14 or later, with the Xcode command line tools.
+- Python 3 with `capstone` (for the translator).
+- Your own copy of the game for PC, version 1.4.0.525, from GOG (the Steam release is untested).
+
+## Build
+
+```
+git clone https://github.com/bmbowdish/fnv-mac && cd fnv-mac
+git submodule update --init framework extension
+git -C framework submodule update --init --recursive third_party/dxvk third_party/dxbc-spirv third_party/spirv-cross
+make gen  GAME_DIR="/path/to/Fallout New Vegas"   # translate the executable and its DLLs to C
+make boot GAME_DIR="/path/to/Fallout New Vegas"   # build build/FalloutNV
+make app  GAME_DIR="/path/to/Fallout New Vegas"   # build build/Fallout New Vegas.app
+```
+
+`GAME_DIR` is the game folder (the one with `FalloutNV.exe` and `Data`); it can also be set in a `local.mk` file. A
+dev build looks for the game there; an app looks next to itself, or where `FNV_GAME_DIR` points. Run `make gen`
+again after changing `hooks.txt`, `patches.txt`, `native.txt` or the function lists. Settings and saves go to
+`~/Library/Application Support/fnv-recomp` (`My Games/FalloutNV` inside it, as on Windows).
+
+The second line fetches what the framework's Direct3D 9 on Metal backend is compiled against (DXVK's Windows and
+DirectX headers, and the two shader translation libraries).
+
+Without the `extension/` submodule the port builds with no script extension. The `decomp/` submodule is only needed
+to remake `funcs.txt` (`make funcs`).
+
+## Running
+
+A settings window (the counterpart of the Windows launcher's Options) opens at start and writes the same INI files
+the Windows launcher does.
+
+| Setting | |
+|---|---|
+| `FNV_LAUNCHER=0` / `1` | Skip the settings window / always show it |
+| `FNV_GAME_DIR=dir` | The game folder |
+| `FNV_WIDTH`, `FNV_HEIGHT`, `FNV_FULLSCREEN=1` | Display mode when the settings window is skipped |
+| `FNV_FPS_FIX=0` | Turn off the physics fix for frame rates above 60 (on by default) |
+| `FNV_FAST_LOAD=0` | Turn off reading archives and plugins ahead in parallel (on by default) |
+| `FNV_ENABLE_PLUGINS="A.esp,B.esp"` | Those plugins enabled for this run only |
+
+The renderer's own settings (`RT_...`) are in Recomp-Framework's README; the extension's (`FME_...`) are in its own.
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| `Makefile`, `game.c`, `launcher.m`, `fastload.c` | The build, the game's settings for the runtime, the settings window, parallel loading |
+| `funcs.txt`, `extra_funcs.txt`, `export_funcs.py` | Exact function starts for the translator, from the decompilation's `build/units.json` |
+| `hooks.txt`, `patches.txt`, `native.txt` | Code run at given addresses, instructions replaced by C, functions replaced by native ones |
+
+## Credits
+
+See `CREDITS.md`.
+
+## License
+
+The code in this repository is GPL-3.0-or-later, Copyright (C) 2026 Braden Bowdish; the text is in `LICENSE`.
+`funcs.txt` is made from the decompilation's function list, which is CC0 1.0. Each submodule keeps its own license,
+as in the table above.
+
+None of these licenses grants any right in Fallout: New Vegas, its code, data, assets or trademarks, or in the
+libraries linked into it. Those belong to their owners. No game file, and no code generated from the game's
+executable, is part of this repository. Nothing here works without the game: you need your own legally obtained
+copy.
+
+Fallout, Fallout: New Vegas, Bethesda, Bethesda Softworks and ZeniMax are trademarks or registered trademarks of
+ZeniMax Media Inc., a Microsoft company, in the U.S. and/or other countries. The game was developed by Obsidian
+Entertainment and published by Bethesda Softworks. GOG is a trademark of GOG sp. z o.o. The libraries linked into the game belong to their
+owners: Gamebryo (Gamebase Co., Ltd.), Havok (Microsoft), SpeedTree (Interactive Data Visualization, Inc., part of
+Unity) and FaceGen (Singular Inversions Inc.). All other trademarks belong
+to their respective holders. This project is not affiliated with or endorsed by any of them.

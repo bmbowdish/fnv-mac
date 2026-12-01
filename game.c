@@ -1,0 +1,331 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Braden Bowdish
+// Fallout: New Vegas on Recomp-Framework (win32). Settings for the runtime, then the game.
+#include <stdio.h>
+#include <time.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <unistd.h>
+#include <limits.h>
+#include <sys/stat.h>
+#include <libgen.h>
+#include <mach-o/dyld.h>
+#include "rt32.h"
+#include <dirent.h>
+#ifdef WITH_FME
+#include "fme_compat.h"
+#include "fme_host.h"
+#endif
+#include "cpu32.h"
+
+void rt_init(const char *image_path);
+void mtlr_init(void);   // Direct3D 9 on Metal: the guest window becomes one MTLBuffer (before rt_init)
+void rt_run(void);
+int fnv_launcher(void);   // launcher.m: the startup settings window (0: quit)
+void fnv_fastload_start(void);   // fastload.c: archives and plugins read ahead in parallel
+
+// The game folder: FNV_GAME_DIR, else the folder the Makefile was built against (dev builds), else next to the app.
+static void find_game_dir(void) {
+    const char *env = getenv("FNV_GAME_DIR");
+    char p[PATH_MAX];
+    if (env && realpath(env, p)) { snprintf(rt_game_dir, sizeof rt_game_dir, "%s", p); return; }
+#ifdef FNV_DEV_GAME_DIR
+    char exe[PATH_MAX], q[PATH_MAX * 2]; uint32_t n = sizeof exe;   // a dev build: build/FalloutNV, GAME_DIR relative to build/..
+    if (_NSGetExecutablePath(exe, &n) == 0) {
+        snprintf(q, sizeof q, "%s/../%s", dirname(exe), FNV_DEV_GAME_DIR);
+        if (realpath(q, p)) { snprintf(rt_game_dir, sizeof rt_game_dir, "%s", p); return; }
+    }
+#endif
+    rt_fatal("set FNV_GAME_DIR to your Fallout: New Vegas folder (the one with FalloutNV.exe)");
+}
+
+// called by rt_fatal before it aborts
+void rt_game_on_fatal(void) { fflush(stderr); }
+
+// FNV's launcher writes My Games\FalloutNV\Fallout.ini with the display settings picked; the game itself only copies
+// Fallout_default.ini, which has no [Display] iSize W/H, and then asks for a mode the adapter doesn't list ("Your
+// display doesn't support the selected resolution"). The port skips the launcher, so this does its part: Fallout.ini
+// (from Fallout_default.ini when missing) and FalloutPrefs.ini, the launcher's file the display settings are read
+// from, get iSize W/H if they have none, windowed 1280x720 to start (FNV_WIDTH /
+// FNV_HEIGHT / FNV_FULLSCREEN=1), and sD3DDevice (below). Settings already there are kept.
+// The adapter the game compares with sD3DDevice (TESRenderer's ProcessCustomINI, 0x4da570): a different name means
+// "new hardware" to FNV, which then starts FalloutNVLauncher.exe and quits. Keep in step with the Metal renderer's
+// GetAdapterIdentifier (Recomp-Framework win32/runtime/d3d9_metal.cpp).
+#define FNV_D3D_DEVICE "AMD Radeon RX 6700 XT"
+static void mkdirs(const char *path) {
+    char p[PATH_MAX]; snprintf(p, sizeof p, "%s", path);
+    for (char *s = p + 1; *s; s++) if (*s == '/') { *s = 0; mkdir(p, 0755); *s = '/'; }
+    mkdir(p, 0755);
+}
+static char *slurp(const char *path, long *n) {
+    FILE *f = fopen(path, "rb"); if (!f) return NULL;
+    fseek(f, 0, SEEK_END); *n = ftell(f); fseek(f, 0, SEEK_SET);
+    char *b = malloc(*n + 1); if (fread(b, 1, *n, f) != (size_t)*n) *n = 0; b[*n] = 0; fclose(f);
+    return b;
+}
+static void ensure_display(const char *name, const char *def) {
+    char dir[PATH_MAX], ini[PATH_MAX + 32];
+    snprintf(dir, sizeof dir, "%s/My Games/FalloutNV", rt_data_dir);
+    snprintf(ini, sizeof ini, "%s/%s", dir, name);
+    long n = 0; char *src = slurp(ini, &n);
+    int existed = src != NULL;
+    if (!src && def) src = slurp(def, &n);
+    if (!src) { src = strdup("[Display]\r\n"); n = (long)strlen(src); }
+    int has_size = strstr(src, "iSize W=") && strstr(src, "iSize H="), has_dev = strstr(src, "sD3DDevice=") != NULL;
+    if (has_size && has_dev) { free(src); return; }
+    char *disp = strstr(src, "[Display]");
+    if (!disp) { rt_log("[fnv] %s has no [Display] section: left as is", ini); free(src); return; }
+    int w = getenv("FNV_WIDTH") ? atoi(getenv("FNV_WIDTH")) : 1280, h = getenv("FNV_HEIGHT") ? atoi(getenv("FNV_HEIGHT")) : 720;
+    int full = getenv("FNV_FULLSCREEN") && atoi(getenv("FNV_FULLSCREEN"));
+    char *eol = strchr(disp, '\n'); size_t head = eol ? (size_t)(eol + 1 - src) : (size_t)n;
+    mkdirs(dir);
+    char tmp[PATH_MAX + 40]; snprintf(tmp, sizeof tmp, "%s.new", ini);
+    FILE *out = fopen(tmp, "wb");
+    if (!out) { rt_log("[fnv] can't write %s", tmp); free(src); return; }
+    fwrite(src, 1, head, out);
+    if (!has_size) fprintf(out, "iSize W=%d\r\niSize H=%d\r\n", w, h);
+    if (!has_dev) fprintf(out, "sD3DDevice=\"%s\"\r\n", FNV_D3D_DEVICE);
+    for (char *p = src + head; *p; ) {   // the rest, with bFull Screen set
+        char *e = strchr(p, '\n'); size_t len = e ? (size_t)(e + 1 - p) : strlen(p);
+        if (!has_size && !strncmp(p, "bFull Screen=", 13)) fprintf(out, "bFull Screen=%d\r\n", full);
+        else fwrite(p, 1, len, out);
+        p += len;
+    }
+    fclose(out); free(src);
+    rename(tmp, ini);
+    rt_log("[fnv] %s %s:%s%s", existed ? "updated" : "wrote", ini, has_size ? "" : " iSize", has_dev ? "" : " sD3DDevice");
+}
+// the display settings the game uses are FalloutPrefs.ini's (the launcher's file); Fallout.ini gets them too
+static void ensure_display_ini(void) {
+    char def[PATH_MAX + 32];
+    snprintf(def, sizeof def, "%s/Fallout_default.ini", rt_game_dir);
+    ensure_display("Fallout.ini", def);
+    ensure_display("FalloutPrefs.ini", NULL);
+}
+
+// Havok above 60 fps. bhkWorld::SetDeltaTime steps the physics world in steps of fMaxTime:HAVOK (1/60 s) times the
+// time multiplier, up to 3 a frame; a shorter frame is simulated as one step of its own length, or (under half a
+// step) carried over to the next frame. Above 60 fps that stutters between frames with and without a step, and the
+// short, uneven steps upset ragdolls, doors, ropes and anything else Havok moves. The fix the PC mods ship (New Vegas
+// Tick Fix and others): fMaxTime follows the frame time, so each frame is one step of that frame's length; below
+// 60 fps it stays 1/60. Called on entry (hooks.txt): [esp] the return address, [esp+4] afDeltaTime.
+#define FNV_HAVOK_MAX_TIME 0x01267b38   // SettingFloat fMaxTime:HAVOK (0x01267b34), its value
+#define FNV_TIME_MULT      0x011ac3a0   // BSTimer: the time multiplier (slow motion, VATS)
+void fnv_load_timer_frame(void);
+void fnv_havok_frame(CPU *c) {
+    fnv_load_timer_frame();
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("FNV_FPS_FIX"); on = !e || *e != '0'; }
+    if (!on) return;
+    float dt = rdf(c->esp + 4), mult = rdf(FNV_TIME_MULT);
+    if (!(dt > 0.0f) || !(mult > 0.0f)) return;
+    float frame = dt / mult;                                       // real seconds this frame
+    if (frame > 1.0f / 60.0f) frame = 1.0f / 60.0f;                // 60 fps or slower: the game's own 1/60
+    if (frame < 1.0f / 500.0f) frame = 1.0f / 500.0f;              // no vanishingly small steps
+    wrf(FNV_HAVOK_MAX_TIME, frame);
+    static unsigned n; static double game_s, t0;
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); double now = ts.tv_sec + ts.tv_nsec / 1e9;
+    if (!t0) t0 = now;
+    game_s += dt / mult;
+    if (++n % 600 == 0) {
+        rt_log("[fnv] havok step %.2f ms; last 600 frames: game time %.2f s, real %.2f s (%.0f fps), time multiplier %.2f", frame * 1000, game_s, now - t0, 600 / (now - t0), rdf(FNV_TIME_MULT));
+        game_s = 0; t0 = now;
+    }
+}
+
+// The game clock above 100 fps. BSTimer::Update (0xaa4ee0) measures frames in whole milliseconds and never lets one
+// be shorter than 10 ms: it sleeps the rest and counts 10. Those sleeps don't hold the frame rate at 100 (here frames
+// ran at 8 ms and were counted as 10), so game time ran up to a quarter faster than real time: lips ahead of the
+// voice, everything else hurried too. The replacement measures each timer's frame with a precise clock and counts
+// it as it was (2 ms to 166 ms; faster than 500 fps it sleeps the difference). FNV_FPS_FIX=0: the game's own code.
+// thiscall: ecx the timer, [esp+4] aiTime (ms), ret 4.
+#define FNV_TIMER_MAX 16
+void N_fnv_timer_update(CPU *c) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("FNV_FPS_FIX"); on = !e || *e != '0'; }
+    static struct { uint32_t self; double last; } seen[FNV_TIMER_MAX];
+    uint32_t t = c->ecx, ai = rd32(c->esp + 4);
+    wr32(c->esp + 4, rd32(c->esp)); c->esp += 4;   // ret 4: the return address over the argument
+    uint32_t scale_time = ai - rd32(t + 0x18), last_ms = rd32(t + 0x14);
+    if (rd8(t + 0x00)) { wrf(t + 0x0c, 0.0f); return; }   // disabled
+    float delta, clamp = rdf(t + 0x04);
+    if (clamp != 0.0f) {   // fixed step (the game's own, as in the original)
+        float rem = rdf(t + 0x08) + clamp;
+        uint32_t ticks = (uint32_t)rem;
+        wrf(t + 0x08, rem - (float)ticks);
+        scale_time = last_ms + ticks;
+        delta = clamp * 0.001f;
+    } else if (!on) {   // the original: whole milliseconds, at least 10
+        uint32_t d = scale_time - last_ms;
+        wr8(t + 0x1d, d == 0);
+        if (!d) d = 1; else if (d > 166) d = 166;
+        if (d < 10) { usleep((10 - d) * 1000); d = 10; }
+        delta = d * 0.001f;
+    } else {
+        struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+        double now = ts.tv_sec + ts.tv_nsec / 1e9, *last = NULL;
+        for (int i = 0; i < FNV_TIMER_MAX; i++)
+            if (seen[i].self == t || !seen[i].self) { if (!seen[i].self) { seen[i].self = t; seen[i].last = 0; } last = &seen[i].last; break; }
+        double d = last && *last ? now - *last : (scale_time - last_ms) * 0.001;
+        wr8(t + 0x1d, scale_time == last_ms);
+        if (d < 0.002) {   // over 500 fps: wait out the rest
+            usleep((useconds_t)((0.002 - d) * 1e6));
+            clock_gettime(CLOCK_MONOTONIC, &ts); now = ts.tv_sec + ts.tv_nsec / 1e9;
+            d = 0.002;
+        }
+        if (d > 0.166) d = 0.166;
+        if (last) *last = now;
+        delta = (float)d;
+    }
+    wr32(t + 0x14, scale_time);
+    wrf(t + 0x10, delta);                              // fDeltaUnmodified
+    wrf(t + 0x0c, delta * rdf(FNV_TIME_MULT));         // fDelta, scaled by the global time multiplier
+}
+
+// The camera for temporal upscaling (Recomp-Framework d3d9_metal.cpp, rt_game_view_proj): the scene camera the
+// image-space effects read too (DAT_011f9684, ImageSpaceEffectRadialBlur::GetBoundParams), its m_aafWorldToCam
+// (NiCamera +0x9c, after the 0x9c-byte NiAVObject): world to clip, row-major, D3D's depth range, as
+// NiCamera::WorldToCameraMatrix (0xa70ba0) builds it from the camera's frame and frustum (+0xdc; orthographic +0xf4).
+#define FNV_SCENE_CAMERA 0x011f9684
+int rt_game_view_proj(float m[16]) {
+    uint32_t cam = rd32(FNV_SCENE_CAMERA);
+    if (!cam || rd8(cam + 0xdc + 0x18)) return 0;   // none, or orthographic
+    for (int i = 0; i < 16; i++) m[i] = rdf(cam + 0x9c + 4 * i);
+    return m[15] != 0.0f || m[12] != 0.0f || m[13] != 0.0f || m[14] != 0.0f;
+}
+
+// Heap replacement, as New Vegas Heap Replacer does on Windows: the game's MemoryManager (fixed-size pools and heaps
+// reserved at startup, one lock, out-of-memory crashes when a pool fills) is bypassed for the runtime's guest heap
+// (mimalloc, per-thread heaps: Recomp-Framework win32/runtime/gheap.c). Every allocation and free goes through these
+// five entry points (MemoryPool and MemoryHeap are called only from them), so all of them are replaced together
+// (native.txt). The scrap heaps (ScrapHeap::Allocate, per-thread bump allocators) stay the game's own.
+// thiscall: ecx the MemoryManager, the arguments, ret n.
+static uint32_t heap_args(CPU *c, int n, uint32_t *a) {   // the arguments, popped (the return address moved over them)
+    for (int i = 0; i < n; i++) a[i] = rd32(c->esp + 4 + 4 * i);
+    uint32_t ret = rd32(c->esp);
+    c->esp += 4 * n; wr32(c->esp, ret);
+    return n;
+}
+void N_fnv_mem_alloc(CPU *c) {   // MemoryManager::Allocate(size) 0xaa3e40
+    uint32_t a[1]; heap_args(c, 1, a);
+    c->eax = gmalloc(a[0] ? a[0] : 1);
+    if (!c->eax) rt_log("[fnv] out of memory allocating %u bytes", a[0]);
+}
+void N_fnv_mem_free(CPU *c) {    // MemoryManager::Deallocate(ptr) 0xaa4060
+    uint32_t a[1]; heap_args(c, 1, a);
+    gfree(a[0]);
+}
+void N_fnv_mem_realloc(CPU *c) {   // MemoryManager::Reallocate(ptr, size) 0xaa4150
+    uint32_t a[2]; heap_args(c, 2, a);
+    c->eax = grealloc(a[0], a[1]);
+}
+void N_fnv_mem_realloc_dbg(CPU *c) {   // MemoryManager::Reallocate(ptr, size, file, line, function) 0xaa4200
+    uint32_t a[5]; heap_args(c, 5, a);
+    c->eax = grealloc(a[0], a[1]);
+}
+void N_fnv_mem_size(CPU *c) {    // MemoryManager::Size(ptr) 0xaa44c0
+    uint32_t a[1]; heap_args(c, 1, a);
+    c->eax = gmsize(a[0]);
+}
+
+// The scene camera as a frame (rt_game_camera): NiAVObject::m_kWorld at +0x68 (NiMatrix3 rotate, row-major: column 0
+// the view direction, 1 up, 2 right, as NiCamera::WorldToCameraMatrix reads them; translate +0x8c) and the NiFrustum
+// at +0xdc (left, right, top, bottom, near, far).
+int rt_game_camera(double pos[3], float cam[15]) {
+    uint32_t c = rd32(FNV_SCENE_CAMERA);
+    if (!c || rd8(c + 0xdc + 0x18)) return 0;
+    for (int i = 0; i < 3; i++) {
+        cam[i]     = rdf(c + 0x68 + 4 * (3 * i + 0));   // column 0: dir
+        cam[3 + i] = rdf(c + 0x68 + 4 * (3 * i + 1));   // column 1: up
+        cam[6 + i] = rdf(c + 0x68 + 4 * (3 * i + 2));   // column 2: right
+        pos[i] = rdf(c + 0x8c + 4 * i);
+    }
+    for (int i = 0; i < 6; i++) cam[9 + i] = rdf(c + 0xdc + 4 * i);
+    return cam[13] > 0.0f && cam[14] > cam[13];
+}
+
+// FNV_ENABLE_PLUGINS="A.esp,B.esp" (testing): those plugins added to plugins.txt (Local AppData\FalloutNV) if missing,
+// for this run only: the file goes back as it was once the game has read it (fnv_restore_plugins, from fnv_frame)
+static char *plugins_orig, plugins_path[1300]; static long plugins_orig_n = -1;
+void fnv_restore_plugins(void) {
+    if (plugins_orig_n < 0) return;
+    if (plugins_orig) { FILE *f = fopen(plugins_path, "wb"); if (f) { fwrite(plugins_orig, 1, (size_t)plugins_orig_n, f); fclose(f); } }
+    else unlink(plugins_path);
+    plugins_orig_n = -1; rt_log("[fnv] plugins.txt restored");
+}
+static void enable_plugins(void) {
+    const char *e = getenv("FNV_ENABLE_PLUGINS"); if (!e || !*e) return;
+    char dir[1200], path[1300]; snprintf(dir, sizeof dir, "%s/FalloutNV", rt_data_dir); mkdirs(dir);
+    snprintf(path, sizeof path, "%s/plugins.txt", dir);
+    long n = 0; char *have = slurp(path, &n);
+    snprintf(plugins_path, sizeof plugins_path, "%s", path);
+    if (have) { plugins_orig = malloc((size_t)n + 1); memcpy(plugins_orig, have, (size_t)n); } plugins_orig_n = have ? n : 0;
+    atexit(fnv_restore_plugins);
+    char list[1024]; snprintf(list, sizeof list, "%s", e);
+    FILE *f = fopen(path, "ab"); if (!f) { free(have); return; }
+    for (char *save = NULL, *p = strtok_r(list, ",", &save); p; p = strtok_r(NULL, ",", &save)) {
+        if (have && strcasestr(have, p)) continue;
+        fprintf(f, "%s\r\n", p); rt_log("[fnv] plugins.txt: enabled %s", p);
+    }
+    fclose(f); free(have);
+}
+
+// Every frame (Main::OnIdle_PollControls, hooks.txt)
+void fnv_frame(CPU *c) {
+    static unsigned frame;
+    if (++frame == 600) fnv_restore_plugins();   // the game has read plugins.txt by now
+#ifdef WITH_FME
+    fme_frame(c);
+#else
+    (void)c;
+#endif
+}
+#ifdef WITH_FME
+extern double fnv_load_t0; double fnv_now(void);   // fastload.c
+static void load_timer_start(void) { fnv_load_t0 = fnv_now(); }
+#endif
+
+int main(int argc, char **argv) {
+    (void)argc; (void)argv;
+    rt_log_to_file("FalloutNV-recomp");
+    rt_game.name = "Fallout: New Vegas";
+    rt_game.exe = "FalloutNV.exe";
+    rt_game.win_dir = "C:\\Games\\Fallout New Vegas";
+    rt_game.docs_dir = "C:\\Users\\Player\\Documents";   // My Games\FalloutNV: Fallout.ini, saves
+    rt_game.image = "orig.exe";
+    rt_game.steam_app_id = 0;                             // GOG build: GalaxyWrp's steam_api exports run offline
+    find_game_dir();
+    const char *home = getenv("HOME");
+    snprintf(rt_data_dir, sizeof rt_data_dir, "%s/Library/Application Support/fnv-recomp", home ? home : "/tmp");
+    ensure_display_ini();
+#ifdef WITH_FME
+    if (getenv("FNV_COMPAT_REPORT")) {   // testing: the mod manager's compatibility report for every plugin, to the log
+        char dir[1200]; snprintf(dir, sizeof dir, "%s/Data", rt_game_dir);
+        DIR *d = opendir(dir); struct dirent *de;
+        while (d && (de = readdir(d))) {
+            size_t l = strlen(de->d_name); if (l < 5 || strcasecmp(de->d_name + l - 4, ".esp")) continue;
+            char p[1500]; snprintf(p, sizeof p, "%s/%s", dir, de->d_name);
+            FMECompat *c = calloc(1, sizeof *c);
+            if (fme_compat_scan(p, c)) rt_log("[compat] %s: %s\n%s", de->d_name, (const char *[]){"Ready", "Ready", "Partial", "Not yet"}[c->status], c->report);
+            free(c);
+        }
+        if (d) closedir(d);
+        return 0;
+    }
+#endif
+    if (!fnv_launcher()) return 0;
+    enable_plugins();
+    mtlr_init();
+#ifdef WITH_FME
+    fme_reserve();   // after mtlr_init: chains its guest-window hook
+    fme_on_autoload = load_timer_start;
+#endif
+    rt_init(NULL);
+#ifdef WITH_FME
+    fme_init();
+#endif
+    fnv_fastload_start();
+    rt_run();
+    return 0;
+}

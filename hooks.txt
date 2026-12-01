@@ -1,0 +1,11 @@
+# Game fixes hooked into translated code: "address C code", run before the instruction at that address.
+# bhkWorld::SetDeltaTime (0xc66760, entry): Havok step size follows the frame time above 60 fps
+c66760 void fnv_havok_frame(CPU *); fnv_havok_frame(c);
+# Main::OnIdle_PollControls (0x86f390, entry): once per frame (game.c)
+86f390 void fnv_frame(CPU *); fnv_frame(c);
+# Faster loading (fastload.c): the polls in BSFileCache::WaitIfPaused, PauseAndWaitForIdle, ForcePauseAndWaitForIdle
+# and the task thread's throttle sleep 1 ms instead of 10/50 ([esp] is the Sleep argument at each call)
+b010bc void fnv_short_sleep(CPU *); fnv_short_sleep(c);
+b01123 void fnv_short_sleep(CPU *); fnv_short_sleep(c);
+b01197 void fnv_short_sleep(CPU *); fnv_short_sleep(c);
+c3e107 void fnv_short_sleep(CPU *); fnv_short_sleep(c);

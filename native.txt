@@ -1,0 +1,36 @@
+# Guest functions replaced by native C: "address name" per line (RT_NATIVE_OFF=all switches back to the originals).
+# The statically linked MSVC CRT math functions (Recomp-Framework win32/runtime/native32.c N_crt_*): their x87 paths
+# branch on flags returned across calls, which translated code doesn't keep (FNV's music fades went wrong through
+# log10). Found by the __use_sse2_mathfcns test at their entry and named by their x87 code and error tables.
+00ec6940 N_crt_floor
+00ec9e10 N_crt_ceil
+00ec9010 N_crt_atan
+00ec9050 N_crt_CIatan
+00ec9610 N_crt_asin
+00ec9650 N_crt_CIasin
+00eca190 N_crt_acos
+00eca1d0 N_crt_CIacos
+00eca060 N_crt_sin
+00eca0a0 N_crt_CIsin
+00ec9f30 N_crt_cos
+00ec9f70 N_crt_CIcos
+00eca590 N_crt_tan
+00eca5d0 N_crt_CItan
+00ecae30 N_crt_exp
+00ecae6c N_crt_CIexp
+00eca920 N_crt_log
+00eca960 N_crt_CIlog
+00ecbc80 N_crt_log10
+00ecbcc0 N_crt_CIlog10
+00ec9ac0 N_crt_pow
+00ec9b00 N_crt_CIpow
+00ec6054 N_crt_sqrt
+00ec6040 N_crt_CIsqrt
+# BSTimer::Update (0xaa4ee0): frame time from a precise clock, no 10 ms floor (game.c N_fnv_timer_update)
+00aa4ee0 N_fnv_timer_update
+# Heap replacement (NVHR-style): MemoryManager's entry points on the runtime's guest heap (game.c N_fnv_mem_*)
+00aa3e40 N_fnv_mem_alloc
+00aa4060 N_fnv_mem_free
+00aa4150 N_fnv_mem_realloc
+00aa4200 N_fnv_mem_realloc_dbg
+00aa44c0 N_fnv_mem_size

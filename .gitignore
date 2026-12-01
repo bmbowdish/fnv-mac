@@ -1,0 +1,12 @@
+gen/
+modgen/
+build/
+orig.exe
+hooks.all.txt
+local.mk
+*.log
+logs/
+shots/
+.trigger/
+__pycache__/
+_to_delete/
