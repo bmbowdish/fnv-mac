@@ -118,6 +118,11 @@ static NSString *preset_file(NSString *p) {   // the game folder's preset ini (U
 @implementation FNVLauncher
 - (void)play:(id)sender {
     (void)sender;
+    // The game is about to read the load order: FNV Mod Manager, if it is open, is closed (it saves every change as
+    // it is made, so nothing is lost).
+    for (NSRunningApplication *app in
+         [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.bmbowdish.fnv-mac-mod-manager"])
+        [app forceTerminate];
     [NSApp stopModalWithCode:NSModalResponseOK];
 }
 - (void)quit:(id)sender {
