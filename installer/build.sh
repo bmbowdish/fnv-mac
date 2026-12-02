@@ -10,6 +10,17 @@ APP="build/FNV Mac Installer.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/FNVInstaller "$APP/Contents/MacOS/FNV Mac Installer"
+# The icon: the app draws it (Icon.swift) into a 1024 x 1024 picture, made into the .icns here
+ICON_KEY=""
+if "$APP/Contents/MacOS/FNV Mac Installer" --render-icon build/AppIcon.png; then
+  SET="build/AppIcon.iconset"; rm -rf "$SET"; mkdir -p "$SET"
+  for s in 16 32 128 256 512; do
+    sips -z $s $s build/AppIcon.png --out "$SET/icon_${s}x${s}.png" >/dev/null
+    sips -z $((s * 2)) $((s * 2)) build/AppIcon.png --out "$SET/icon_${s}x${s}@2x.png" >/dev/null
+  done
+  iconutil -c icns "$SET" -o "$APP/Contents/Resources/AppIcon.icns" && ICON_KEY="    <key>CFBundleIconFile</key><string>AppIcon</string>"
+  rm -rf "$SET"
+fi
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -26,6 +37,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
+$ICON_KEY
 </dict>
 </plist>
 PLIST

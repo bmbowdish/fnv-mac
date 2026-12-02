@@ -24,8 +24,10 @@ struct ContentView: View {
           case .finish: FinishPage()
           }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // long lines are hard to read: a wide window keeps the page at a readable width
+        .frame(maxWidth: 820, maxHeight: .infinity, alignment: .topLeading)
         .padding(28)
+        .frame(maxWidth: .infinity, alignment: .leading)
         Divider()
         BottomBar()
           .padding(.horizontal, 20)
@@ -40,10 +42,8 @@ struct Sidebar: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      Image(systemName: "shippingbox.fill")
-        .font(.system(size: 40))
-        .foregroundStyle(.orange)
-        .padding(.bottom, 24)
+      BoxIcon(size: 84)
+        .padding(.bottom, 16)
       ForEach(Installer.Page.allCases, id: \.self) { page in
         let current = page == installer.page
         let past = page.rawValue < installer.page.rawValue
@@ -422,6 +422,7 @@ struct InstallPage: View {
   @State private var showDetails = false
 
   var body: some View {
+    // the bar and the list of steps always stay in view; the details fill only the room left under them
     VStack(alignment: .leading, spacing: 14) {
       PageTitle(text: installer.failure == nil ? "Installing…" : "The install stopped")
 
@@ -435,27 +436,33 @@ struct InstallPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
       } else {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
-          VStack(alignment: .leading, spacing: 6) {
-            ProgressView(value: installer.overallProgress)
-            Text(String(format: "%.0f%% done", installer.overallProgress * 100))
-              .font(.callout).foregroundStyle(.secondary)
-          }
+        VStack(alignment: .leading, spacing: 6) {
+          ProgressView(value: installer.overallProgress)
+          Text(String(format: "%.0f%% done", installer.overallProgress * 100))
+            .font(.callout).foregroundStyle(.secondary)
         }
       }
 
-      if !showDetails {
-        VStack(alignment: .leading, spacing: 8) {
-          ForEach(installer.steps) { StepRow(step: $0) }
-        }
+      VStack(alignment: .leading, spacing: showDetails ? 4 : 8) {
+        ForEach(installer.steps) { StepRow(step: $0) }
       }
+      .font(showDetails ? .callout : .body)
 
-      DisclosureGroup("Show details", isExpanded: $showDetails) {
+      Button {
+        withAnimation(.easeInOut(duration: 0.2)) { showDetails.toggle() }
+      } label: {
+        Label(showDetails ? "Hide details" : "Show details", systemImage: showDetails ? "chevron.down" : "chevron.right")
+          .font(.callout)
+      }
+      .buttonStyle(.plain)
+      .foregroundStyle(.secondary)
+
+      if showDetails {
         LogView(lines: installer.log)
-          .frame(maxHeight: .infinity)
+          .frame(minHeight: 80, maxHeight: .infinity)
+      } else {
+        Spacer(minLength: 0)
       }
-      .font(.callout)
-      Spacer(minLength: 0)
     }
   }
 }

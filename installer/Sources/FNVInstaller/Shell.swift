@@ -33,7 +33,8 @@ enum Shell {
   }
 }
 
-/// One running command of the build. Output comes back a line at a time; `stop()` ends it and what it started.
+/// One running command of the build. Output comes back a line at a time, flagged when it is a progress line (ended
+/// by \r: git and pip redraw those in place); `stop()` ends it and what it started.
 final class Job: @unchecked Sendable {
   private let process = Process()
   private var buffer = Data()
@@ -41,7 +42,7 @@ final class Job: @unchecked Sendable {
   private(set) var stopped = false
 
   /// Runs `script` with bash in `dir`. `onLine` is called on a background queue.
-  func run(script: String, in dir: URL, onLine: @escaping @Sendable (String) -> Void) async -> Int32 {
+  func run(script: String, in dir: URL, onLine: @escaping @Sendable (String, Bool) -> Void) async -> Int32 {
     process.executableURL = URL(fileURLWithPath: "/bin/bash")
     process.arguments = ["-c", script]
     process.currentDirectoryURL = dir
@@ -67,26 +68,29 @@ final class Job: @unchecked Sendable {
         cont.resume(returning: p.terminationStatus)
       }
       do { try process.run() } catch {
-        onLine("could not start bash: \(error.localizedDescription)")
+        onLine("could not start bash: \(error.localizedDescription)", false)
         cont.resume(returning: -1)
       }
     }
   }
 
-  /// Lines end at \n or \r (git and pip redraw their progress with \r).
-  private func flush(_ onLine: (String) -> Void, all: Bool) {
+  /// Lines end at \n, or at \r for a progress line the next one replaces.
+  private func flush(_ onLine: (String, Bool) -> Void, all: Bool) {
     lock.lock()
-    var lines: [String] = []
+    var lines: [(String, Bool)] = []
     while let i = buffer.firstIndex(where: { $0 == 10 || $0 == 13 }) {
-      lines.append(String(decoding: buffer[buffer.startIndex..<i], as: UTF8.self))
-      buffer.removeSubrange(buffer.startIndex...i)
+      // \r\n is an ordinary line end
+      let crlf = buffer[i] == 13 && buffer.index(after: i) < buffer.endIndex && buffer[buffer.index(after: i)] == 10
+      let progress = buffer[i] == 13 && !crlf
+      lines.append((String(decoding: buffer[buffer.startIndex..<i], as: UTF8.self), progress))
+      buffer.removeSubrange(buffer.startIndex...(crlf ? buffer.index(after: i) : i))
     }
     if all, !buffer.isEmpty {
-      lines.append(String(decoding: buffer, as: UTF8.self))
+      lines.append((String(decoding: buffer, as: UTF8.self), false))
       buffer.removeAll()
     }
     lock.unlock()
-    for l in lines where !l.isEmpty { onLine(l) }
+    for (l, p) in lines where !l.isEmpty { onLine(l, p) }
   }
 
   /// Ends the command and every process under it (make's compilers, pip, git).

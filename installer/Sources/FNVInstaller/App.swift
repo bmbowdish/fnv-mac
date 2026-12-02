@@ -30,14 +30,23 @@ struct FNVInstallerApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
   @StateObject private var installer = Installer()
 
+  init() {
+    // build.sh: FNV Mac Installer --render-icon <file.png> writes the app's icon and quits
+    let args = CommandLine.arguments
+    if let i = args.firstIndex(of: "--render-icon"), i + 1 < args.count {
+      exit(BoxIcon.render(to: args[i + 1]) ? 0 : 1)
+    }
+  }
+
   var body: some Scene {
     Window("Fallout: New Vegas for Mac", id: "main") {
       ContentView()
         .environmentObject(installer)
-        .frame(width: 780, height: 540)
+        .frame(minWidth: 780, idealWidth: 780, minHeight: 540, idealHeight: 540)
         .onAppear { appDelegate.installer = installer }
     }
-    .windowResizability(.contentSize)
+    .windowResizability(.contentMinSize)
+    .defaultSize(width: 780, height: 540)
     .commands { CommandGroup(replacing: .newItem) {} }
   }
 }

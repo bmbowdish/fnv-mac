@@ -311,7 +311,28 @@ final class Installer: ObservableObject {
           + missing.joined(separator: " ") + "\n"
       }
       script += "echo 'The code is in place.'\n"
-      return await sh(script, in: URL(fileURLWithPath: "/"), step: i)
+      // git's output in plain words: what it is fetching, and how far along
+      let names = [
+        "framework": "the game engine", "extension": "the script extender",
+        "fnv-mac-mod-manager": "the Mod Manager", "dxvk": "the graphics parts", "dxbc-spirv": "the graphics parts",
+        "spirv-cross": "the graphics parts",
+      ]
+      var part = "the port"
+      let ok = await sh(script, in: URL(fileURLWithPath: "/"), step: i) { line, step in
+        if let r = line.range(of: "Cloning into '") {
+          let last = String(line[r.upperBound...].prefix { $0 != "'" }.split(separator: "/").last ?? "")
+          part = names[last] ?? "the port"
+        }
+        for (prefix, verb) in [("Receiving objects:", "Downloading"), ("Resolving deltas:", "Unpacking")] {
+          if line.hasPrefix(prefix), let pct = line.dropFirst(prefix.count).split(separator: "%").first,
+            let n = Double(pct.trimmingCharacters(in: .whitespaces))
+          {
+            step.note = "\(verb) \(part): \(Int(n))%"
+          }
+        }
+      }
+      steps[i].note = ""
+      return ok
 
     case .python:
       guard let py = Requirements.python else {
@@ -349,7 +370,7 @@ final class Installer: ObservableObject {
       }
       // the translator counts the files it writes for the game's executable: "  120/222 files"
       var mainDone = false
-      return await sh("make gen", step: i) { line, step in
+      let ok = await sh("make gen", step: i) { line, step in
         if line.hasPrefix("translated ") { mainDone = true; step.progress = 0.95 }
         guard !mainDone else { return }
         let parts = line.trimmingCharacters(in: .whitespaces).split(separator: " ")
@@ -361,6 +382,12 @@ final class Installer: ObservableObject {
           }
         }
       }
+      if ok, let gameDir {
+        try? FileManager.default.createDirectory(
+          at: codeDir.appendingPathComponent("build"), withIntermediateDirectories: true)
+        try? (gameDir.path + "\n").write(to: translatedStamp, atomically: true, encoding: .utf8)
+      }
+      return ok
 
     case .compile:
       let total = objectsToBuild()
@@ -421,10 +448,10 @@ final class Installer: ObservableObject {
   ) async -> Bool {
     let job = Job()
     self.job = job
-    let status = await job.run(script: script, in: dir ?? codeDir) { line in
+    let status = await job.run(script: script, in: dir ?? codeDir) { line, progress in
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
-          self.append(line)
+          self.append(line, progress: progress)
           if let parse, self.steps.indices.contains(i) { parse(line, &self.steps[i]) }
         }
       }
@@ -435,10 +462,16 @@ final class Installer: ObservableObject {
     return status == 0
   }
 
-  private func append(_ line: String) {
-    log.append(line)
+  /// The last line shown was a progress line: the next line takes its place.
+  private var lastWasProgress = false
+
+  /// Adds a line to the log. A progress line ("Receiving objects: 45%") replaces the one before it on screen and
+  /// stays out of the log file, which gets the finished line ("...: 100%, done.") instead.
+  private func append(_ line: String, progress: Bool = false) {
+    if lastWasProgress, !log.isEmpty { log[log.count - 1] = line } else { log.append(line) }
+    lastWasProgress = progress
     if log.count > 4000 { log.removeFirst(log.count - 3000) }
-    logHandle?.write(Data((line + "\n").utf8))
+    if !progress { logHandle?.write(Data((line + "\n").utf8)) }
   }
 
   private func openLog() {
@@ -493,13 +526,18 @@ final class Installer: ObservableObject {
     (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
   }
 
-  /// The C in gen/ came from this game folder and is newer than everything the translation reads.
+  /// Written after `make gen` succeeds, with the game folder it read. (The translator rewrites only the files whose
+  /// contents change, so the age of gen/'s files says nothing about when it last ran.)
+  private var translatedStamp: URL { codeDir.appendingPathComponent("build/installer-translated.stamp") }
+
+  /// The C in gen/ came from this game folder, by a `make gen` newer than everything the translation reads.
   private func translationIsCurrent() -> Bool {
     guard let gameDir else { return false }
     let root = codeDir.path
-    guard let made = mtime(root + "/gen/tables.c"),
+    guard FileManager.default.fileExists(atPath: root + "/gen/tables.c"),
       FileManager.default.fileExists(atPath: root + "/modgen/modules.c"),
-      let stamp = try? String(contentsOfFile: root + "/build/game_dir.stamp", encoding: .utf8),
+      let made = mtime(translatedStamp.path),
+      let stamp = try? String(contentsOf: translatedStamp, encoding: .utf8),
       stamp.trimmingCharacters(in: .newlines) == gameDir.path
     else { return false }
     var inputs = ["hooks.txt", "patches.txt", "native.txt", "funcs.txt", "extra_funcs.txt",
