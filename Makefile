@@ -39,8 +39,15 @@ include $(FW)/win32/win32.mk
 # dev builds find the image one folder up from build/ and the game folder the Makefile points at
 # (relative to this folder: the binary resolves it from build/..)
 CFLAGS += -DFNV_DEV_GAME_DIR='"$(GAME_DIR)"' $(FME_CFLAGS)
-orig.exe:
-	ln -sf "$(GAME_DIR)/FalloutNV.exe" $@
+# GAME_DIR as last built: rewritten only when it changes, so game.c (which builds it in, and switches the game
+# folder to it on the next run) is recompiled and orig.exe points at the new folder's executable
+.PHONY: FORCE
+$(BUILD)/game_dir.stamp: FORCE
+	@mkdir -p $(BUILD)
+	@if [ "$$(cat $@ 2>/dev/null)" != "$(GAME_DIR)" ]; then printf '%s\n' "$(GAME_DIR)" > $@; fi
+$(BUILD)/game/game.o: $(BUILD)/game_dir.stamp
+orig.exe: $(BUILD)/game_dir.stamp
+	@[ "$$(readlink $@ 2>/dev/null)" = "$(GAME_DIR)/FalloutNV.exe" ] || ln -sfh "$(GAME_DIR)/FalloutNV.exe" $@
 hooks.all.txt: hooks.txt $(FME_HOOKS)
 	cat $^ > $@
 gen: orig.exe hooks.all.txt
