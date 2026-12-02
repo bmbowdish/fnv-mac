@@ -34,14 +34,33 @@ This repository holds the port itself. The rest are git submodules, each with it
 There is no download of the finished app: it contains code translated from the game's executable, so each person
 builds it from their own copy of the game.
 
-**The easy way: FNV Mac Installer.** An app that does the steps below for you, in plain language: it installs
-Apple's developer tools if they're missing, finds and checks the game folder, downloads the code, builds the game and
-FNV Mod Manager, and puts them in Applications. It holds nothing of the game, so it can be handed out as is. Build it
-with `installer/build.sh` (it writes `installer/build/FNV Mac Installer.app` and a zip of it). Run from inside a
-checkout, it builds that checkout; on its own it downloads the code to `~/fnv-mac`. Its log is in
+### The easy way: FNV Mac Installer
+
+An app that does everything below for you and walks you through it. You don't need to know anything about code or
+Terminal.
+
+1. Download **FNV Mac Installer.zip** from the [Releases page](https://github.com/bmbowdish/fnv-mac/releases/latest).
+   Safari unzips it for you; if you see a .zip instead of the app, double-click it.
+2. Drag **FNV Mac Installer** into your Applications folder, then double-click it.
+3. **The first time, your Mac stops it from opening.** That's normal: the installer is free and isn't registered
+   with Apple, so macOS can't tell who made it. You only have to let it in once:
+   - A message says it can't be opened (or that Apple couldn't check it). Click **Done** (or **OK**). Don't click
+     Move to Trash.
+   - Open **System Settings** (the gear icon in the Dock, or Apple menu → System Settings) and click
+     **Privacy & Security** in the sidebar.
+   - Scroll down to the **Security** section. It says "FNV Mac Installer" was blocked. Click **Open Anyway**.
+   - Click **Open Anyway** again when asked, then type your Mac's password (the one you use to log in).
+
+   On macOS 14 Sonoma you can do it more quickly instead: right-click (or Control-click) the app, choose **Open**,
+   then click **Open**.
+4. The installer opens. Follow its screens. When it's done, Fallout: New Vegas is in your Applications folder.
+
+For developers: build the installer with `installer/build.sh` (it writes `installer/build/FNV Mac Installer.app` and
+the zip to hand out). It isn't signed with a Developer ID, which is why step 3 is needed. Run from inside a checkout,
+it builds that checkout; on its own it downloads the code to `~/fnv-mac`. Its log is in
 `~/Library/Logs/FNV Mac Installer.log`.
 
-By hand:
+### By hand
 
 1. Get the game's folder onto the Mac. It is the folder with `FalloutNV.exe` and `Data` in it, from an installed
    GOG copy (installed on a Windows PC and copied over, or unpacked from the GOG installer on the Mac). The port
