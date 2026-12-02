@@ -34,6 +34,55 @@ This repository holds the port itself. The rest are git submodules, each with it
 There is no download of the finished app: it contains code translated from the game's executable, so each person
 builds it from their own copy of the game.
 
+### The easy way: FNV Mac Installer
+
+An app that does everything below for you and walks you through it. You don't need to know anything about code or
+Terminal.
+
+1. Download **FNV Mac Installer.zip** from the [Releases page](https://github.com/bmbowdish/fnv-mac/releases/latest).
+   Safari unzips it for you; if you see a .zip instead of the app, double-click it.
+2. Drag **FNV Mac Installer** into your Applications folder, then double-click it.
+3. **The first time, your Mac stops it from opening.** That's normal: the installer is free and isn't registered
+   with Apple, so macOS can't tell who made it. You only have to let it in once:
+   - A message says "FNV Mac Installer" Not Opened. Click **Done**. Don't click Move to Trash.
+
+     <img src="docs/images/gatekeeper-not-opened.png" width="274" alt="The message: FNV Mac Installer Not Opened, with the buttons Move to Trash and Done">
+
+   - Open **System Settings** (the gear icon in the Dock, or Apple menu → System Settings) and click
+     **Privacy & Security** in the sidebar.
+   - Scroll down to the **Security** section. It says "FNV Mac Installer" was blocked. Click **Open Anyway**.
+
+     <img src="docs/images/privacy-security-open-anyway.png" width="475" alt="System Settings, Privacy and Security: FNV Mac Installer was blocked to protect your Mac, with the Open Anyway button">
+
+     Don't see it? The button only shows for about an hour after you try to open the app. Double-click the
+     installer again, click Done, and come back here.
+   - A message asks if you want to open it. Click **Open Anyway** (the middle button), then type your Mac's password
+     (the one you use to log in).
+
+     <img src="docs/images/gatekeeper-open-anyway.png" width="264" alt="The message: Open FNV Mac Installer? with the buttons Move to Trash, Open Anyway and Done">
+
+   On macOS 14 Sonoma you can do it more quickly instead: right-click (or Control-click) the app, choose **Open**,
+   then click **Open**. Apple explains all this, with pictures, in
+   [Safely open apps on your Mac](https://support.apple.com/en-us/102445).
+4. The installer opens. Click **Continue** through its screens, then **Install**. When it's done, Fallout: New Vegas
+   is in your Applications folder.
+
+   | | |
+   |---|---|
+   | <img src="docs/images/installer-1-welcome.png" width="390" alt="The installer's first screen: what you'll need"> | <img src="docs/images/installer-2-requirements.png" width="390" alt="Checking your Mac: every item has a green check"> |
+   | **1.** What you'll need. | **2.** It checks your Mac. If something's missing, it tells you how to get it. |
+   | <img src="docs/images/installer-3-game-folder.png" width="390" alt="Where's your game? The game folder, found, with a green check"> | <img src="docs/images/installer-4-options.png" width="390" alt="Ready to install, with two checkboxes, both ticked"> |
+   | **3.** It finds your game folder, or you drag it in. A green check means it's the right one. | **4.** Leave both boxes ticked and click **Install**. |
+   | <img src="docs/images/installer-5-done.png" width="390" alt="All done! with a Play Fallout: New Vegas button"> | |
+   | **5.** All done. Click **Play Fallout: New Vegas**. | |
+
+For developers: build the installer with `installer/build.sh` (it writes `installer/build/FNV Mac Installer.app` and
+the zip to hand out). It isn't signed with a Developer ID, which is why step 3 is needed. Run from inside a checkout,
+it builds that checkout; on its own it downloads the code to `~/fnv-mac`. Its log is in
+`~/Library/Logs/FNV Mac Installer.log`.
+
+### By hand
+
 1. Get the game's folder onto the Mac. It is the folder with `FalloutNV.exe` and `Data` in it, from an installed
    GOG copy (installed on a Windows PC and copied over, or unpacked from the GOG installer on the Mac). The port
    only reads it; saves and settings are kept elsewhere.
