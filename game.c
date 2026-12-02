@@ -192,6 +192,24 @@ void fnv_display_ini(void) {
     ensure_display("FalloutPrefs.ini", NULL);
 }
 
+// The scene's size for render scale (Recomp-Framework d3d9_metal.cpp, rt_game_scene_size): the game renders its 3D
+// scene at iSize W x iSize H from FalloutPrefs.ini, also when its fullscreen back buffer has the display's shape
+// (1280x720 letterboxed into 1280x800 on a 16:10 screen). Read when the Direct3D device is set up.
+int rt_game_scene_size(uint32_t *w, uint32_t *h) {
+    char ini[PATH_MAX + 48];
+    snprintf(ini, sizeof ini, "%s/My Games/FalloutNV/FalloutPrefs.ini", rt_data_dir);
+    long n = 0;
+    char *src = slurp(ini, &n);
+    if (!src) return 0;
+    const char *pw = strstr(src, "iSize W="), *ph = strstr(src, "iSize H=");
+    long vw = pw ? strtol(pw + 8, NULL, 10) : 0, vh = ph ? strtol(ph + 8, NULL, 10) : 0;
+    free(src);
+    if (vw <= 0 || vh <= 0 || vw > (long)UINT32_MAX || vh > (long)UINT32_MAX) return 0;   // the renderer checks it against the back buffer
+    *w = (uint32_t)vw;
+    *h = (uint32_t)vh;
+    return 1;
+}
+
 // Havok above 60 fps. bhkWorld::SetDeltaTime steps the physics world in steps of fMaxTime:HAVOK (1/60 s) times the
 // time multiplier, up to 3 a frame; a shorter frame is simulated as one step of its own length, or (under half a
 // step) carried over to the next frame. Above 60 fps that stutters between frames with and without a step, and the
