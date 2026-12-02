@@ -19,6 +19,7 @@ This repository holds the port itself. The rest are git submodules, each with it
 | (this one) | fnv-mac | GPL-3.0-or-later | The game's settings for the runtime, the settings window, game fixes, the build |
 | `framework/` | [Recomp-Framework](https://github.com/bmbowdish/Recomp-Framework), branch `fnv-win32` | MIT | The static recompiler and the runtime |
 | `extension/` | [FNV-Mac-Extension](https://github.com/bmbowdish/FNV-Mac-Extension) | GPL-3.0-or-later | Script extender commands as native code (optional) |
+| `fnv-mac-mod-manager/` | [fnv-mac-mod-manager](https://github.com/bmbowdish/fnv-mac-mod-manager) | GPL-3.0-or-later | FNV Mod Manager, a separate app: installs mods, holds the load order (optional) |
 | `decomp/` | [fnv-decomp-4-mac](https://github.com/bmbowdish/fnv-decomp-4-mac), a fork of [momusdigital/fnv_decomp](https://github.com/momusdigital/fnv_decomp) | CC0 1.0 | The decompilation: the source of the function list (optional) |
 
 ## What you need
@@ -43,7 +44,7 @@ builds it from their own copy of the game.
 
    ```
    git clone https://github.com/bmbowdish/fnv-mac && cd fnv-mac
-   git submodule update --init framework extension
+   git submodule update --init framework extension fnv-mac-mod-manager
    git -C framework submodule update --init --recursive third_party/dxvk third_party/dxbc-spirv third_party/spirv-cross
    python3 -m venv .venv
    .venv/bin/pip install capstone lief
@@ -73,8 +74,9 @@ builds it from their own copy of the game.
 4. Move `build/Fallout New Vegas.app` wherever you like (`Applications`, for one) and open it. The first time, it
    asks for the game folder and remembers it. Because the app is built on your Mac and not notarized, macOS may ask
    you to confirm opening it (right-click the app, Open).
-5. For mods, build [FNV Mod Manager](https://github.com/bmbowdish/fnv-mac-mod-manager) and put it in `Applications`
-   or next to the game's app. The **Mods…** button in the settings window opens it.
+5. For mods, build FNV Mod Manager (the `fnv-mac-mod-manager/` submodule) with `fnv-mac-mod-manager/build.sh`. The
+   **Mods…** button in the settings window finds it there, or in `Applications` or next to the game's app if you move
+   it.
 
 ## Build notes
 
@@ -91,7 +93,8 @@ uses Application Support.
 The third `git` line fetches what the framework's Direct3D 9 on Metal backend is compiled against (DXVK's Windows
 and DirectX headers, and the two shader translation libraries).
 
-Without the `extension/` submodule the port builds with no script extension. The `decomp/` submodule is only needed
+Without the `extension/` submodule the port builds with no script extension. The `fnv-mac-mod-manager/` submodule is
+built on its own (its `build.sh`), not by the port's Makefile. The `decomp/` submodule is only needed
 to remake `funcs.txt` (`make funcs`).
 
 ## Running

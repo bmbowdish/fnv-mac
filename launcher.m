@@ -300,7 +300,7 @@ static NSButton *check(NSString *title, BOOL on) {
 
 // ---- Mods live in their own app, FNV Mod Manager (github.com/bmbowdish/fnv-mac-mod-manager): installing mods, the
 // load order and which plugins are on. This window only opens it. It is looked for where FNV_MOD_MANAGER says, next
-// to this app, in the Applications folders, and (a dev build) in the project folder beside this one, and is told
+// to this app, in the Applications folders, and in the fnv-mac-mod-manager submodule's build folder, and is told
 // where the game, the port's settings and this program are.
 @interface FNVModsLink : NSObject
 @end
@@ -316,9 +316,11 @@ static NSButton *check(NSString *title, BOOL on) {
     [places addObject:[@"/Applications" stringByAppendingPathComponent:name]];
     [places addObject:[[NSHomeDirectory() stringByAppendingPathComponent:@"Applications"]
                           stringByAppendingPathComponent:name]];
-    [places addObject:[[here stringByAppendingPathComponent:@"../../fnv-mac-mod-manager/build"]
-                          stringByAppendingPathComponent:name]
-                          .stringByStandardizingPath];
+    for (NSString *up in @[ @"../..", @".." ])   // from build/Fallout New Vegas.app, or from build/ (build/FalloutNV)
+        [places addObject:[[[here stringByAppendingPathComponent:up]
+                              stringByAppendingPathComponent:@"fnv-mac-mod-manager/build"]
+                              stringByAppendingPathComponent:name]
+                              .stringByStandardizingPath];
     for (NSString *p in places) {
         if (![NSFileManager.defaultManager fileExistsAtPath:p]) continue;
         NSWorkspaceOpenConfiguration *c = [NSWorkspaceOpenConfiguration configuration];
