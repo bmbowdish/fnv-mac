@@ -6,41 +6,43 @@ Windows target, compiled for arm64 and linked with a native runtime: Direct3D 9 
 on CoreAudio, DirectInput on Cocoa. No emulator, Rosetta or Wine runs with the game.
 
 - **Work in progress.** The game runs; not everything is finished, and script extender support is partial.
-- **You need the game.** Nothing of the game is in this repository: no game files, no assets, no executables. The
-  build reads your own `FalloutNV.exe`, and the game reads your own `Data` folder.
-- **Not a way around buying the game.** It must not be used to play or share the game without a copy of your own.
+- **You need your own copy of the game.** Nothing of the game is in this repository: no game files, assets or
+  executables. The build reads your own `FalloutNV.exe` and `Data` folder, and must not be used to play or share the
+  game without a copy of your own.
 
-## Parts
+## What's in it
 
-This repository holds the port itself. The rest are git submodules, each with its own license:
-
-| Folder | Repository | License | What it is |
-|---|---|---|---|
-| (this one) | fnv-mac | GPL-3.0-or-later | The game's settings for the runtime, the settings window, game fixes, the build |
-| `framework/` | [Recomp-Framework](https://github.com/bmbowdish/Recomp-Framework), branch `fnv-win32` | MIT | The static recompiler and the runtime |
-| `extension/` | [FNV-Mac-Extension](https://github.com/bmbowdish/FNV-Mac-Extension) | GPL-3.0-or-later | Script extender commands as native code (optional) |
-| `fnv-mac-mod-manager/` | [fnv-mac-mod-manager](https://github.com/bmbowdish/fnv-mac-mod-manager) | GPL-3.0-or-later | FNV Mod Manager, a separate app: installs mods, holds the load order (optional) |
-| `decomp/` | [fnv-decomp-4-mac](https://github.com/bmbowdish/fnv-decomp-4-mac), a fork of [momusdigital/fnv_decomp](https://github.com/momusdigital/fnv_decomp) | CC0 1.0 | The decompilation: the source of the function list (optional) |
+- **Direct3D 9 on Metal.** Shaders are converted to Metal and cached, with a pipeline archive that cuts stutter
+  in new areas.
+- **MetalFX upscaling**, spatial or temporal, at four render scales; the HUD stays at full resolution.
+  Cmd+Shift+U turns it on and off in game.
+- **Game fixes built in:**
+  - **High frame rates work.** The original game breaks above 60 fps (physics glitches, the clock drifts). Here the
+    game runs at normal speed at any frame rate.
+  - **Smoother frame pacing** from a precise timer, without the original's 10 ms floor.
+  - **Fewer out-of-memory crashes** from an NVHR-style heap replacement.
+  - **Faster loading:** archives and plugins are read in parallel.
+- **A settings window**, the Mac counterpart of the Windows launcher's Options, writing the same INI files.
+- **Mods:** FNV Mod Manager installs mods and holds the load order, and FNV-Mac-Extension runs many script extender
+  (xNVSE, JIP LN, JohnnyGuitar) mods as native code.
 
 ## What you need
 
-- An Apple Silicon Mac, macOS 14 or later, with the Xcode command line tools.
-- Python 3 with the packages `capstone` (for the translator) and `lief` (for `make app`, which takes the app's icon
-  from the game's executable), installed in a virtual environment as the steps below show.
+- An Apple Silicon Mac, macOS 14 or later.
 - Your own copy of the game for PC, version 1.4.0.525, from GOG (the Steam release is untested).
 
 ## Install
 
-There is no download of the finished app: it contains code translated from the game's executable, so each person
-builds it from their own copy of the game.
+**There's no game download.** The app is built on your Mac **from your own copy** of the game; the installer does
+it for you.
 
 ### The easy way: FNV Mac Installer
 
 An app that does everything below for you and walks you through it. You don't need to know anything about code or
 Terminal.
 
-1. Download **FNV Mac Installer.zip** from the [Releases page](https://github.com/bmbowdish/fnv-mac/releases/latest).
-   Safari unzips it for you; if you see a .zip instead of the app, double-click it.
+1. Download **FNV.Mac.Installer.zip** from the [latest release](https://github.com/bmbowdish/fnv-mac/releases/latest)
+   (under Assets). Safari unzips it for you; if you see a .zip instead of the app, double-click it.
 2. Drag **FNV Mac Installer** into your Applications folder, then double-click it.
 3. **The first time, your Mac stops it from opening.** That's normal: the installer is free and isn't registered
    with Apple, so macOS can't tell who made it. You only have to let it in once:
@@ -54,18 +56,13 @@ Terminal.
 
      <img src="docs/images/privacy-security-open-anyway.png" width="475" alt="System Settings, Privacy and Security: FNV Mac Installer was blocked to protect your Mac, with the Open Anyway button">
 
-     Don't see it? The button only shows for about an hour after you try to open the app. Double-click the
-     installer again, click Done, and come back here.
    - A message asks if you want to open it. Click **Open Anyway** (the middle button), then type your Mac's password
      (the one you use to log in).
 
      <img src="docs/images/gatekeeper-open-anyway.png" width="264" alt="The message: Open FNV Mac Installer? with the buttons Move to Trash, Open Anyway and Done">
 
-   On macOS 14 Sonoma you can do it more quickly instead: right-click (or Control-click) the app, choose **Open**,
-   then click **Open**. Apple explains all this, with pictures, in
-   [Safely open apps on your Mac](https://support.apple.com/en-us/102445).
-4. The installer opens. Click **Continue** through its screens, then **Install**. When it's done, Fallout: New Vegas
-   is in your Applications folder.
+4. The installer opens. Click **Continue** through its screens, then **Install**. The first install takes a while.
+   When it's done, Fallout: New Vegas and FNV Mod Manager are in your Applications folder.
 
    | | |
    |---|---|
@@ -76,20 +73,18 @@ Terminal.
    | <img src="docs/images/installer-5-done.png" width="390" alt="All done! with a Play Fallout: New Vegas button"> | |
    | **5.** All done. Click **Play Fallout: New Vegas**. | |
 
-For developers: build the installer with `installer/build.sh` (it writes `installer/build/FNV Mac Installer.app` and
-the zip to hand out). It isn't signed with a Developer ID, which is why step 3 is needed. Run from inside a checkout,
-it builds that checkout; on its own it downloads the code to `~/fnv-mac`. Its log is in
-`~/Library/Logs/FNV Mac Installer.log`.
-
 ### By hand
+
+You also need the Xcode command line tools, and Python 3 with the packages `capstone` (for the translator) and
+`lief` (for `make app`, which takes the app's icon from the game's executable).
 
 1. Get the game's folder onto the Mac. It is the folder with `FalloutNV.exe` and `Data` in it, from an installed
    GOG copy (installed on a Windows PC and copied over, or unpacked from the GOG installer on the Mac). The port
    only reads it; saves and settings are kept elsewhere.
 2. Install the Xcode command line tools (`xcode-select --install`).
-3. Get the code, and give the build its own Python with the two packages it needs. They are Python packages from
-   PyPI: a Python from Homebrew refuses `pip install` outside an environment of its own, and `brew install capstone`
-   installs the disassembler, not the Python package the translator imports.
+3. Get the code, and set up a Python virtual environment with the two packages the build needs. Use `pip` in the
+   environment, not Homebrew: Homebrew's Python refuses `pip install` outside one, and `brew install capstone`
+   installs the disassembler program, not the Python package the translator imports.
 
    ```
    git clone https://github.com/bmbowdish/fnv-mac && cd fnv-mac
@@ -99,7 +94,7 @@ it builds that checkout; on its own it downloads the code to `~/fnv-mac`. Its lo
    .venv/bin/pip install capstone lief
    ```
 
-   Then say where the game and that Python are, once, in a file named `local.mk` in this folder:
+   Then create a file named `local.mk` in this folder that tells the build where the game and that Python are:
 
    ```
    GAME_DIR = /path/to/Fallout New Vegas
@@ -117,51 +112,92 @@ it builds that checkout; on its own it downloads the code to `~/fnv-mac`. Its lo
    `make gen` translates the executable and its DLLs to C, `make boot` builds `build/FalloutNV`, and `make app`
    builds `build/Fallout New Vegas.app`.
 
-   The first build takes a while: the whole game is translated and compiled. If `lief` will not install on your
+   The first build takes a while: the whole game is translated and compiled. If `lief` won't install on your
    Python, leave it out and add `APP_ICON = /path/to/Fallout New Vegas/FalloutNV.ico` to `local.mk` (any picture
    works).
 4. Move `build/Fallout New Vegas.app` wherever you like (`Applications`, for one) and open it. The first time, it
-   asks for the game folder and remembers it. Because the app is built on your Mac and not notarized, macOS may ask
-   you to confirm opening it (right-click the app, Open).
+   asks for the game folder and remembers it.
 5. For mods, build FNV Mod Manager (the `fnv-mac-mod-manager/` submodule) with `fnv-mac-mod-manager/build.sh`. The
    **Mods…** button in the settings window finds it there, or in `Applications` or next to the game's app if you move
    it.
 
+## Playing
+
+Open **Fallout New Vegas** from Applications. A settings window opens first, the Mac counterpart of the Windows
+launcher's Options:
+
+- Resolution, windowed or fullscreen, upscaling and VSync. It writes the same INI files the Windows launcher does.
+- **Mods…** opens FNV Mod Manager, which installs mods and holds the load order.
+- If you've set the window to stay hidden, hold **Option** while the game starts to bring it back.
+
+In game, **Cmd+Shift+U** turns MetalFX upscaling on and off, and **Cmd+Shift+H** shows Metal's performance HUD.
+
+## Known limitations
+
+- Script extender support is partial: not every xNVSE, JIP LN or JohnnyGuitar command exists yet. FNV Mod Manager's
+  Load Order view shows which plugins the extension can run.
+- Windows plugin DLLs (`.dll`, `.asi`) are not loaded; the extension supplies their commands instead.
+- FOMOD install scripts don't run: FNV Mod Manager offers a mod's option folders as a list instead.
+- When two mods ship the same file, the last one installed wins.
+
+**Something not working?** [Open an issue](https://github.com/bmbowdish/fnv-mac/issues) and say what you did and what
+happened. If the installer failed, attach its log: `~/Library/Logs/FNV Mac Installer.log`.
+
 ## Build notes
 
-`GAME_DIR` and `PYTHON` can also be given on the `make` command line. The game folder is looked for, in order:
-where `FNV_GAME_DIR` points, the folder chosen before, the folders above the program, the build's `GAME_DIR`, and
-then a folder panel asks. When the build's `GAME_DIR` has changed since the last run (and has the game in it), it
-replaces the folder chosen before: to move to another copy of the game, change `GAME_DIR` in `local.mk` and run
-`make boot` (and `make app`) again. Run `make gen` again after changing `hooks.txt`, `patches.txt`, `native.txt` or the
-function lists. Settings and saves go to `userdata` in this folder (`My Games/FalloutNV` inside it, as on Windows) or to
-`~/Library/Application Support/fnv-recomp`: the launcher's "Settings and saves" picks which, and offers to copy them
-over when the other is empty. `FNV_DATA_DIR` picks another folder, and a build run from outside this folder always
-uses Application Support.
+- **Updating:**
 
-The third `git` line fetches what the framework's Direct3D 9 on Metal backend is compiled against (DXVK's Windows
-and DirectX headers, and the two shader translation libraries).
+  ```
+  git pull
+  git submodule update --init framework extension fnv-mac-mod-manager
+  make gen && make boot && make app
+  ```
 
-Without the `extension/` submodule the port builds with no script extension. The `fnv-mac-mod-manager/` submodule is
-built on its own (its `build.sh`), not by the port's Makefile. The `decomp/` submodule is only needed
-to remake `funcs.txt` (`make funcs`).
+- `GAME_DIR` and `PYTHON` can also be given on the `make` command line.
+- **The game folder** is looked for, in order: where `FNV_GAME_DIR` points, the folder chosen before, the folders
+  above the program, the build's `GAME_DIR`, and then a folder panel asks. To move to another copy of the game,
+  change `GAME_DIR` in `local.mk` and run `make boot` (and `make app`) again: a changed `GAME_DIR` replaces the folder
+  chosen before.
+- **Settings and saves** go to `userdata` in this folder (`My Games/FalloutNV` inside it, as on Windows) or to
+  `~/Library/Application Support/fnv-recomp`. The settings window's "Settings and saves" picks which, and offers to
+  copy them over when the other is empty. `FNV_DATA_DIR` picks another folder, and a build run from outside this
+  folder always uses Application Support.
+- **The third `git` line** in [By hand](#by-hand) fetches three of the framework's own submodules that the Metal
+  renderer needs: DXVK, for its copies of the Windows and Direct3D headers, and dxbc-spirv and SPIRV-Cross, which
+  together turn the game's Direct3D 9 shaders into Metal shaders. The framework's other submodule (FFmpeg) isn't
+  needed, so it's left out.
+- Without the `extension/` submodule the port builds with no script extension. The `fnv-mac-mod-manager/` submodule
+  is built on its own (its `build.sh`), not by the port's Makefile. The `decomp/` submodule is only needed to remake
+  `funcs.txt` (`make funcs`).
+- **Launch options** are environment variables, for running the game from Terminal:
 
-## Running
+  | Variable | Effect |
+  |---|---|
+  | `FNV_LAUNCHER=0` / `1` | Skip the settings window / always show it |
+  | `FNV_GAME_DIR=dir` | The game folder |
+  | `FNV_DATA_DIR=dir` | Another folder for settings and saves |
+  | `FNV_WIDTH`, `FNV_HEIGHT`, `FNV_FULLSCREEN=1` | Display mode when the settings window is skipped |
+  | `FNV_FPS_FIX=0` | Turn off the high frame rate fix (on by default) |
+  | `FNV_FAST_LOAD=0` | Turn off parallel loading (on by default) |
+  | `FNV_ENABLE_PLUGINS="A.esp,B.esp"` | Enable these plugins for this run only |
 
-A settings window (the counterpart of the Windows launcher's Options) opens at start and writes the same INI files
-the Windows launcher does. Its **Mods…** button opens FNV Mod Manager, a separate app, which installs mods and holds
-the load order.
+  The renderer's own (`RT_...`, such as `RT_RENDER_SCALE` and `RT_METALFX=0`) are in Recomp-Framework's README; the
+  extension's (`FME_...`) are in its own.
+- **The installer** is built with `installer/build.sh`, which writes `installer/build/FNV Mac Installer.app` and the
+  zip to attach to a release. It isn't signed with a Developer ID. Run from inside a checkout, it builds that
+  checkout; on its own it downloads the code to `~/fnv-mac`. Its log is in `~/Library/Logs/FNV Mac Installer.log`.
 
-| Setting | |
-|---|---|
-| `FNV_LAUNCHER=0` / `1` | Skip the settings window / always show it |
-| `FNV_GAME_DIR=dir` | The game folder |
-| `FNV_WIDTH`, `FNV_HEIGHT`, `FNV_FULLSCREEN=1` | Display mode when the settings window is skipped |
-| `FNV_FPS_FIX=0` | Turn off the physics fix for frame rates above 60 (on by default) |
-| `FNV_FAST_LOAD=0` | Turn off reading archives and plugins ahead in parallel (on by default) |
-| `FNV_ENABLE_PLUGINS="A.esp,B.esp"` | Those plugins enabled for this run only |
+## Parts
 
-The renderer's own settings (`RT_...`) are in Recomp-Framework's README; the extension's (`FME_...`) are in its own.
+This repository holds the port itself. The rest are git submodules, each with its own license:
+
+| Folder | Repository | License | What it is |
+|---|---|---|---|
+| (this one) | fnv-mac | GPL-3.0-or-later | The game's settings for the runtime, the settings window, game fixes, the build |
+| `framework/` | [Recomp-Framework](https://github.com/bmbowdish/Recomp-Framework), branch `fnv-win32` | MIT | The static recompiler and the runtime |
+| `extension/` | [FNV-Mac-Extension](https://github.com/bmbowdish/FNV-Mac-Extension) | GPL-3.0-or-later | Script extender commands as native code (optional) |
+| `fnv-mac-mod-manager/` | [fnv-mac-mod-manager](https://github.com/bmbowdish/fnv-mac-mod-manager) | GPL-3.0-or-later | FNV Mod Manager, a separate app: installs mods, holds the load order (optional) |
+| `decomp/` | [fnv-decomp-4-mac](https://github.com/bmbowdish/fnv-decomp-4-mac), a fork of [momusdigital/fnv_decomp](https://github.com/momusdigital/fnv_decomp) | CC0 1.0 | The decompilation: the source of the function list (optional) |
 
 ## Layout
 
@@ -188,7 +224,7 @@ copy.
 
 Fallout, Fallout: New Vegas, Bethesda, Bethesda Softworks and ZeniMax are trademarks or registered trademarks of
 ZeniMax Media Inc., a Microsoft company, in the U.S. and/or other countries. The game was developed by Obsidian
-Entertainment and published by Bethesda Softworks. GOG is a trademark of GOG sp. z o.o. The libraries linked into the game belong to their
-owners: Gamebryo (Gamebase Co., Ltd.), Havok (Microsoft), SpeedTree (Interactive Data Visualization, Inc., part of
-Unity) and FaceGen (Singular Inversions Inc.). All other trademarks belong
-to their respective holders. This project is not affiliated with or endorsed by any of them.
+Entertainment and published by Bethesda Softworks. GOG is a trademark of GOG sp. z o.o. The libraries linked into
+the game belong to their owners: Gamebryo (Gamebase Co., Ltd.), Havok (Microsoft), SpeedTree (Interactive Data
+Visualization, Inc., part of Unity) and FaceGen (Singular Inversions Inc.). All other trademarks belong to their
+respective holders. This project is not affiliated with or endorsed by any of them.
