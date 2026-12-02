@@ -424,9 +424,21 @@ static NSScrollView *scrolled(NSTableView *t, CGFloat h) {
     s.hasVerticalScroller = YES;
     s.borderType = NSBezelBorder;
     s.translatesAutoresizingMaskIntoConstraints = NO;
-    [s.heightAnchor constraintEqualToConstant:h].active = YES;
+    [s.heightAnchor constraintGreaterThanOrEqualToConstant:h].active = YES;   // at least h; more as the window grows
     [s.widthAnchor constraintGreaterThanOrEqualToConstant:520].active = YES;
     return s;
+}
+// The window is resizable: v fills its stack view's width (inside the stack's insets), and, with grow, the height the
+// other views leave (the stack then fills its height, the views without a size of their own taking the rest)
+static void fill(NSView *v, NSStackView *in, BOOL grow) {
+    v.translatesAutoresizingMaskIntoConstraints = NO;
+    [v.trailingAnchor constraintEqualToAnchor:in.trailingAnchor constant:-in.edgeInsets.right].active = YES;
+    if (grow) {
+        in.distribution = NSStackViewDistributionFill;
+        [v setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
+        [v setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                    forOrientation:NSLayoutConstraintOrientationVertical];
+    }
 }
 static NSTableColumn *column(NSString *ident, NSString *title, CGFloat w, BOOL editable) {
     NSTableColumn *c = [[NSTableColumn alloc] initWithIdentifier:ident];
@@ -876,11 +888,16 @@ int fnv_launcher(void) {
                     @"Quality presets replace your graphics settings with the game's own Low to Ultra (VeryHigh.ini) values."];
             note.font = [NSFont systemFontOfSize:11];
             note.textColor = NSColor.secondaryLabelColor;
-            NSStackView *settings = [NSStackView stackViewWithViews:@[ grid, note ]];
+            // the settings keep their size at the top of the tab; a larger window adds empty space below them
+            for (int o = 0; o < 2; o++)
+                [grid setContentHuggingPriority:NSLayoutPriorityRequired - 1 forOrientation:(NSLayoutConstraintOrientation)o];
+            NSView *spacer = [NSView new];
+            NSStackView *settings = [NSStackView stackViewWithViews:@[ grid, note, spacer ]];
             settings.orientation = NSUserInterfaceLayoutOrientationVertical;
             settings.alignment = NSLayoutAttributeLeading;
             settings.spacing = 14;
             settings.edgeInsets = NSEdgeInsetsMake(14, 12, 12, 12);
+            fill(spacer, settings, YES);
 
             // INI
             FNVIni *inis = [[FNVIni alloc] initWithPrefs:prefs ini:ini];
@@ -900,10 +917,13 @@ int fnv_launcher(void) {
                 labelWithString:@"Double-click a value to change it. Saved to My Games/FalloutNV when you press Play."];
             inote.font = [NSFont systemFontOfSize:11];
             inote.textColor = NSColor.secondaryLabelColor;
-            NSStackView *iniView = [NSStackView stackViewWithViews:@[ search, scrolled(it, 260), inote ]];
+            NSScrollView *its = scrolled(it, 260);
+            NSStackView *iniView = [NSStackView stackViewWithViews:@[ search, its, inote ]];
             iniView.orientation = NSUserInterfaceLayoutOrientationVertical;
             iniView.alignment = NSLayoutAttributeLeading;
             iniView.edgeInsets = NSEdgeInsetsMake(12, 12, 12, 12);
+            fill(search, iniView, NO);
+            fill(its, iniView, YES);
 
             // Saves
             FNVSaves *saves = [FNVSaves new];
@@ -926,6 +946,8 @@ int fnv_launcher(void) {
             NSStackView *pside = [NSStackView stackViewWithViews:@[ ps, pbuttons ]];
             pside.orientation = NSUserInterfaceLayoutOrientationVertical;
             pside.alignment = NSLayoutAttributeLeading;
+            pside.distribution = NSStackViewDistributionFill;
+            [ps setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
 
             NSTableView *st = [NSTableView new];
             [st addTableColumn:column(@"name", @"Character", 80, NO)];
@@ -944,6 +966,10 @@ int fnv_launcher(void) {
             [ss.widthAnchor constraintGreaterThanOrEqualToConstant:420].active = YES;
             NSStackView *top = [NSStackView stackViewWithViews:@[ pside, ss ]];
             top.alignment = NSLayoutAttributeTop;
+            top.distribution = NSStackViewDistributionFill;
+            [ss setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
+            [pside.bottomAnchor constraintEqualToAnchor:top.bottomAnchor].active = YES;
+            [ss.bottomAnchor constraintEqualToAnchor:top.bottomAnchor].active = YES;
 
             saves.preview = [NSImageView new];
             saves.preview.imageScaling = NSImageScaleProportionallyUpOrDown;
@@ -977,18 +1003,37 @@ int fnv_launcher(void) {
             savesView.orientation = NSUserInterfaceLayoutOrientationVertical;
             savesView.alignment = NSLayoutAttributeLeading;
             savesView.edgeInsets = NSEdgeInsetsMake(12, 12, 12, 12);
+            fill(top, savesView, YES);
             [saves reload];
 
             NSTabView *tabs = [NSTabView new];
             NSArray *tabViews = @[ settings, savesView, iniView ], *tabNames = @[ @"Settings", @"Saves", @"INI" ];
+            // Each tab's view sits in a container the tab view sizes, pinned to all its edges, so it follows the window
+            // (the tab view sizes only the view it holds, by its frame); the tab view is never smaller than the largest
+            // tab's contents
+            CGFloat minw = 580, minh = 0;
             for (NSUInteger i = 0; i < tabViews.count; i++) {
+                NSStackView *v = tabViews[i];
+                NSSize fit = v.fittingSize;
+                minw = MAX(minw, fit.width), minh = MAX(minh, fit.height);
+                NSView *box = [NSView new];
+                box.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+                v.translatesAutoresizingMaskIntoConstraints = NO;
+                [box addSubview:v];
+                [NSLayoutConstraint activateConstraints:@[
+                    [v.leadingAnchor constraintEqualToAnchor:box.leadingAnchor],
+                    [v.trailingAnchor constraintEqualToAnchor:box.trailingAnchor],
+                    [v.topAnchor constraintEqualToAnchor:box.topAnchor],
+                    [v.bottomAnchor constraintEqualToAnchor:box.bottomAnchor],
+                ]];
                 NSTabViewItem *ti = [NSTabViewItem tabViewItemWithViewController:[NSViewController new]];
-                ti.viewController.view = tabViews[i];
+                ti.viewController.view = box;
                 ti.label = tabNames[i];
                 [tabs addTabViewItem:ti];
             }
             tabs.translatesAutoresizingMaskIntoConstraints = NO;
-            [tabs.widthAnchor constraintGreaterThanOrEqualToConstant:580].active = YES;
+            [tabs.widthAnchor constraintGreaterThanOrEqualToConstant:minw + 20].active = YES;
+            [tabs.heightAnchor constraintGreaterThanOrEqualToConstant:minh + 40].active = YES;   // with the tab strip
 
             NSStackView *stack = [NSStackView stackViewWithViews:@[ title, tabs, buttons ]];
             stack.orientation = NSUserInterfaceLayoutOrientationVertical;
@@ -997,15 +1042,20 @@ int fnv_launcher(void) {
             stack.edgeInsets = NSEdgeInsetsMake(20, 24, 20, 24);
             buttons.translatesAutoresizingMaskIntoConstraints = NO;
             [buttons.trailingAnchor constraintEqualToAnchor:stack.trailingAnchor constant:-24].active = YES;
+            fill(tabs, stack, YES);
 
             L.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 640, 480)
-                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                                                             NSWindowStyleMaskResizable
                                                      backing:NSBackingStoreBuffered
                                                        defer:NO];
             L.window.title = @"Fallout: New Vegas";
             L.window.contentView = stack;
             L.window.delegate = (id<NSWindowDelegate>)L;
+            [stack layoutSubtreeIfNeeded];
+            L.window.contentMinSize = stack.fittingSize;   // no smaller than everything at its smallest
             [L.window center];
+            L.window.frameAutosaveName = @"FNVLauncher";   // the size and place it was left at, next time
             [L.window makeKeyAndOrderFront:nil];
             [NSApp activateIgnoringOtherApps:YES];
             NSModalResponse r = [NSApp runModalForWindow:L.window];
