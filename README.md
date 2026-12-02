@@ -34,6 +34,15 @@ This repository holds the port itself. The rest are git submodules, each with it
 There is no download of the finished app: it contains code translated from the game's executable, so each person
 builds it from their own copy of the game.
 
+**The easy way: FNV Mac Installer.** An app that does the steps below for you, in plain language: it installs
+Apple's developer tools if they're missing, finds and checks the game folder, downloads the code, builds the game and
+FNV Mod Manager, and puts them in Applications. It holds nothing of the game, so it can be handed out as is. Build it
+with `installer/build.sh` (it writes `installer/build/FNV Mac Installer.app` and a zip of it). Run from inside a
+checkout, it builds that checkout; on its own it downloads the code to `~/fnv-mac`. Its log is in
+`~/Library/Logs/FNV Mac Installer.log`.
+
+By hand:
+
 1. Get the game's folder onto the Mac. It is the folder with `FalloutNV.exe` and `Data` in it, from an installed
    GOG copy (installed on a Windows PC and copied over, or unpacked from the GOG installer on the Mac). The port
    only reads it; saves and settings are kept elsewhere.

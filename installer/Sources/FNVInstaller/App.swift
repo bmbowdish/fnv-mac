@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Braden Bowdish
+// FNV Mac Installer: builds the Mac port of Fallout: New Vegas from the player's own copy of the game, step by step,
+// for someone who has never opened Terminal.
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+  weak var installer: Installer?
+
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+  /// Quitting during the build asks first, and stops what is running.
+  @MainActor
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard let installer, installer.running else { return .terminateNow }
+    let alert = NSAlert()
+    alert.messageText = "Stop installing?"
+    alert.informativeText =
+      "The game isn't finished yet. If you quit now, open the installer again later and it picks up where it left off."
+    alert.addButton(withTitle: "Keep Installing")
+    alert.addButton(withTitle: "Quit")
+    if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel }
+    installer.stop()
+    return .terminateNow
+  }
+}
+
+@main
+struct FNVInstallerApp: App {
+  @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+  @StateObject private var installer = Installer()
+
+  var body: some Scene {
+    Window("Fallout: New Vegas for Mac", id: "main") {
+      ContentView()
+        .environmentObject(installer)
+        .frame(width: 780, height: 540)
+        .onAppear { appDelegate.installer = installer }
+    }
+    .windowResizability(.contentSize)
+    .commands { CommandGroup(replacing: .newItem) {} }
+  }
+}
