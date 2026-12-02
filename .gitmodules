@@ -8,3 +8,6 @@
 [submodule "decomp"]
 	path = decomp
 	url = https://github.com/bmbowdish/fnv-decomp-4-mac.git
+[submodule "fnv-mac-mod-manager"]
+	path = fnv-mac-mod-manager
+	url = https://github.com/bmbowdish/fnv-mac-mod-manager.git
