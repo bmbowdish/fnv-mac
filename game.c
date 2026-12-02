@@ -25,11 +25,11 @@ void rt_run(void);
 int fnv_launcher(void);          // launcher.m: the startup settings window (0: quit)
 void fnv_fastload_start(void);   // fastload.c: archives and plugins read ahead in parallel
 
-// The game folder: FNV_GAME_DIR, else the folder the Makefile was built against (dev builds), else next to the app.
 // The game folder (the one with FalloutNV.exe and Data), from the first of these that has the game in it:
-// FNV_GAME_DIR; the folder chosen before (game_dir.txt in the port's settings folder); the folder the app or binary
-// is in, or one of its parents; the folder a dev build's Makefile pointed at; and failing all of those the player is
-// asked for it (launcher.m), once.
+// FNV_GAME_DIR; the folder a dev build's Makefile points at, when GAME_DIR changed since the last run (it then
+// replaces the folder chosen before); the folder chosen before (game_dir.txt in the port's settings folder); the
+// folder the app or binary is in, or one of its parents; the folder a dev build's Makefile pointed at; and failing all
+// of those the player is asked for it (launcher.m), once.
 int fnv_ask_game_dir(char *out, size_t n);   // launcher.m: a folder panel; 0 when cancelled
 static void mkdirs(const char *path);
 static int has_game(const char *dir) {
@@ -37,6 +37,43 @@ static int has_game(const char *dir) {
     snprintf(p, sizeof p, "%s/FalloutNV.exe", dir);
     return access(p, R_OK) == 0;
 }
+#ifdef FNV_DEV_GAME_DIR
+// The Makefile's GAME_DIR: as given when absolute, else relative to the folder above build/ (the binary's folder).
+static int dev_game_dir(char *out) {
+    char exe[PATH_MAX], q[PATH_MAX * 2];
+    uint32_t n = sizeof exe;
+    if (FNV_DEV_GAME_DIR[0] == '/')
+        snprintf(q, sizeof q, "%s", FNV_DEV_GAME_DIR);
+    else if (_NSGetExecutablePath(exe, &n) == 0)
+        snprintf(q, sizeof q, "%s/../%s", dirname(exe), FNV_DEV_GAME_DIR);
+    else
+        return 0;
+    return realpath(q, out) && has_game(out);
+}
+// GAME_DIR changed since the last run (build_game_dir.txt holds the one seen then): the build's folder becomes the
+// folder chosen, so pointing local.mk at another copy of the game and rebuilding is enough to switch to it.
+static int dev_game_dir_changed(const char *saved, char *out) {
+    char seen_path[PATH_MAX + 32], seen[PATH_MAX] = "";
+    snprintf(seen_path, sizeof seen_path, "%s/build_game_dir.txt", rt_data_dir);
+    FILE *f = fopen(seen_path, "r");
+    if (f) {
+        if (fgets(seen, sizeof seen, f)) seen[strcspn(seen, "\r\n")] = 0;
+        fclose(f);
+    }
+    if (strcmp(seen, FNV_DEV_GAME_DIR) == 0 || !dev_game_dir(out)) return 0;
+    mkdirs(rt_data_dir);
+    if ((f = fopen(saved, "w"))) {
+        fprintf(f, "%s\n", out);
+        fclose(f);
+    }
+    if ((f = fopen(seen_path, "w"))) {
+        fprintf(f, "%s\n", FNV_DEV_GAME_DIR);
+        fclose(f);
+    }
+    rt_log("[fnv] the build's GAME_DIR changed: game folder is now %s", out);
+    return 1;
+}
+#endif
 static void find_game_dir(void) {
     const char *env = getenv("FNV_GAME_DIR");
     char p[PATH_MAX], saved[PATH_MAX + 32];
@@ -45,6 +82,12 @@ static void find_game_dir(void) {
         return;
     }
     snprintf(saved, sizeof saved, "%s/game_dir.txt", rt_data_dir);
+#ifdef FNV_DEV_GAME_DIR
+    if (dev_game_dir_changed(saved, p)) {
+        snprintf(rt_game_dir, sizeof rt_game_dir, "%s", p);
+        return;
+    }
+#endif
     FILE *f = fopen(saved, "r");
     if (f) {
         char line[PATH_MAX] = "";
@@ -55,7 +98,7 @@ static void find_game_dir(void) {
             return;
         }
     }
-    char exe[PATH_MAX], q[PATH_MAX * 2];
+    char exe[PATH_MAX];
     uint32_t n = sizeof exe;
     if (_NSGetExecutablePath(exe, &n) == 0 && realpath(exe, p)) {
         char up[PATH_MAX];
@@ -70,14 +113,12 @@ static void find_game_dir(void) {
             }
         }
 #ifdef FNV_DEV_GAME_DIR
-        snprintf(q, sizeof q, "%s/../%s", dirname(exe), FNV_DEV_GAME_DIR);   // GAME_DIR relative to build/..
-        if (realpath(q, p) && has_game(p)) {
+        if (dev_game_dir(p)) {
             snprintf(rt_game_dir, sizeof rt_game_dir, "%s", p);
             return;
         }
 #endif
     }
-    (void)q;
     if (fnv_ask_game_dir(p, sizeof p) && has_game(p)) {
         snprintf(rt_game_dir, sizeof rt_game_dir, "%s", p);
         mkdirs(rt_data_dir);

@@ -80,7 +80,9 @@ builds it from their own copy of the game.
 
 `GAME_DIR` and `PYTHON` can also be given on the `make` command line. The game folder is looked for, in order:
 where `FNV_GAME_DIR` points, the folder chosen before, the folders above the program, the build's `GAME_DIR`, and
-then a folder panel asks. Run `make gen` again after changing `hooks.txt`, `patches.txt`, `native.txt` or the
+then a folder panel asks. When the build's `GAME_DIR` has changed since the last run (and has the game in it), it
+replaces the folder chosen before: to move to another copy of the game, change `GAME_DIR` in `local.mk` and run
+`make boot` (and `make app`) again. Run `make gen` again after changing `hooks.txt`, `patches.txt`, `native.txt` or the
 function lists. Settings and saves go to `userdata` in this folder (`My Games/FalloutNV` inside it, as on Windows) or to
 `~/Library/Application Support/fnv-recomp`: the launcher's "Settings and saves" picks which, and offers to copy them
 over when the other is empty. `FNV_DATA_DIR` picks another folder, and a build run from outside this folder always

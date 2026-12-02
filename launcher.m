@@ -253,6 +253,10 @@ static void offer_copy_at_start(void) {
                                                           atomically:YES
                                                             encoding:NSUTF8StringEncoding
                                                                error:nil];
+    // and so is the build's GAME_DIR seen last (game.c), or the new folder would take the build's folder over it
+    NSString *bgd = [@(rt_data_dir) stringByAppendingPathComponent:@"build_game_dir.txt"];
+    NSString *bgdTo = [to stringByAppendingPathComponent:@"build_game_dir.txt"];
+    if ([fm fileExistsAtPath:bgd] && ![fm fileExistsAtPath:bgdTo]) [fm copyItemAtPath:bgd toPath:bgdTo error:nil];
     set_data_choice(as);
     snprintf(rt_data_dir, sizeof rt_data_dir, "%s", to.fileSystemRepresentation);
     fnv_display_ini();
