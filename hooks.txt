@@ -5,7 +5,9 @@ c66760 void fnv_havok_frame(CPU *); fnv_havok_frame(c);
 86f390 void fnv_frame(CPU *); fnv_frame(c);
 # Faster loading (fastload.c): the polls in BSFileCache::WaitIfPaused, PauseAndWaitForIdle, ForcePauseAndWaitForIdle
 # and the task thread's throttle sleep 1 ms instead of 10/50 ([esp] is the Sleep argument at each call)
-b010bc void fnv_short_sleep(CPU *); fnv_short_sleep(c);
-b01123 void fnv_short_sleep(CPU *); fnv_short_sleep(c);
-b01197 void fnv_short_sleep(CPU *); fnv_short_sleep(c);
-c3e107 void fnv_short_sleep(CPU *); fnv_short_sleep(c);
+# These are inside their functions, where the stack pointer is the translated code's R_esp (c->esp is only current
+# around calls): the argument is read and written through R_esp.
+b010bc int fnv_short_sleep_on(void); if (fnv_short_sleep_on() && rd32(R_esp) > 1) wr32(R_esp, 1);
+b01123 int fnv_short_sleep_on(void); if (fnv_short_sleep_on() && rd32(R_esp) > 1) wr32(R_esp, 1);
+b01197 int fnv_short_sleep_on(void); if (fnv_short_sleep_on() && rd32(R_esp) > 1) wr32(R_esp, 1);
+c3e107 int fnv_short_sleep_on(void); if (fnv_short_sleep_on() && rd32(R_esp) > 1) wr32(R_esp, 1);

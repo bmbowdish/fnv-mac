@@ -36,11 +36,11 @@ static int env_on(const char *k) {
     const char *e = getenv(k);
     return !e || *e != '0';
 }
-void fnv_short_sleep(CPU *c) {
+int fnv_short_sleep_on(void) {   // hooks.txt, at "call Sleep": whether the wait is shortened (the hook does it)
     static int on = -1;
     if (on < 0) on = fast_load_on() && env_on("FNV_FAST_WAITS");
-    if (on && rds32(c->esp) > 1) wrs32(c->esp, 1);
-}   // at "call Sleep", [esp] = ms
+    return on;
+}
 
 #define NTHREADS 4
 #define CHUNK (8u << 20)
