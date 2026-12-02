@@ -64,7 +64,17 @@ Terminal.
    On macOS 14 Sonoma you can do it more quickly instead: right-click (or Control-click) the app, choose **Open**,
    then click **Open**. Apple explains all this, with pictures, in
    [Safely open apps on your Mac](https://support.apple.com/en-us/102445).
-4. The installer opens. Follow its screens. When it's done, Fallout: New Vegas is in your Applications folder.
+4. The installer opens. Click **Continue** through its screens, then **Install**. When it's done, Fallout: New Vegas
+   is in your Applications folder.
+
+   | | |
+   |---|---|
+   | <img src="docs/images/installer-1-welcome.png" width="390" alt="The installer's first screen: what you'll need"> | <img src="docs/images/installer-2-requirements.png" width="390" alt="Checking your Mac: every item has a green check"> |
+   | **1.** What you'll need. | **2.** It checks your Mac. If something's missing, it tells you how to get it. |
+   | <img src="docs/images/installer-3-game-folder.png" width="390" alt="Where's your game? The game folder, found, with a green check"> | <img src="docs/images/installer-4-options.png" width="390" alt="Ready to install, with two checkboxes, both ticked"> |
+   | **3.** It finds your game folder, or you drag it in. A green check means it's the right one. | **4.** Leave both boxes ticked and click **Install**. |
+   | <img src="docs/images/installer-5-done.png" width="390" alt="All done! with a Play Fallout: New Vegas button"> | |
+   | **5.** All done. Click **Play Fallout: New Vegas**. | |
 
 For developers: build the installer with `installer/build.sh` (it writes `installer/build/FNV Mac Installer.app` and
 the zip to hand out). It isn't signed with a Developer ID, which is why step 3 is needed. Run from inside a checkout,

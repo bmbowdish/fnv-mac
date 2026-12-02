@@ -9,6 +9,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+  /// No size saved yet (the first launch): the window would open as big as the screen, since the pages stretch.
+  private var firstLaunch = false
+
+  func applicationWillFinishLaunching(_ notification: Notification) {
+    firstLaunch = UserDefaults.standard.string(forKey: "NSWindow Frame main") == nil
+  }
+
+  @MainActor
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    guard firstLaunch else { return }
+    DispatchQueue.main.async {
+      guard let window = NSApp.windows.first(where: { $0.isVisible }) else { return }
+      window.setContentSize(NSSize(width: 780, height: 540))
+      window.center()
+    }
+  }
+
   /// Quitting during the build asks first, and stops what is running.
   @MainActor
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -47,6 +64,9 @@ struct FNVInstallerApp: App {
     }
     .windowResizability(.contentMinSize)
     .defaultSize(width: 780, height: 540)
-    .commands { CommandGroup(replacing: .newItem) {} }
+    .commands {
+      CommandGroup(replacing: .newItem) {}
+    }
   }
 }
+
