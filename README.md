@@ -44,15 +44,26 @@ Terminal.
 2. Drag **FNV Mac Installer** into your Applications folder, then double-click it.
 3. **The first time, your Mac stops it from opening.** That's normal: the installer is free and isn't registered
    with Apple, so macOS can't tell who made it. You only have to let it in once:
-   - A message says it can't be opened (or that Apple couldn't check it). Click **Done** (or **OK**). Don't click
-     Move to Trash.
+   - A message says "FNV Mac Installer" Not Opened. Click **Done**. Don't click Move to Trash.
+
+     <img src="docs/images/gatekeeper-not-opened.png" width="274" alt="The message: FNV Mac Installer Not Opened, with the buttons Move to Trash and Done">
+
    - Open **System Settings** (the gear icon in the Dock, or Apple menu → System Settings) and click
      **Privacy & Security** in the sidebar.
    - Scroll down to the **Security** section. It says "FNV Mac Installer" was blocked. Click **Open Anyway**.
-   - Click **Open Anyway** again when asked, then type your Mac's password (the one you use to log in).
+
+     <img src="docs/images/privacy-security-open-anyway.png" width="475" alt="System Settings, Privacy and Security: FNV Mac Installer was blocked to protect your Mac, with the Open Anyway button">
+
+     Don't see it? The button only shows for about an hour after you try to open the app. Double-click the
+     installer again, click Done, and come back here.
+   - A message asks if you want to open it. Click **Open Anyway** (the middle button), then type your Mac's password
+     (the one you use to log in).
+
+     <img src="docs/images/gatekeeper-open-anyway.png" width="264" alt="The message: Open FNV Mac Installer? with the buttons Move to Trash, Open Anyway and Done">
 
    On macOS 14 Sonoma you can do it more quickly instead: right-click (or Control-click) the app, choose **Open**,
-   then click **Open**.
+   then click **Open**. Apple explains all this, with pictures, in
+   [Safely open apps on your Mac](https://support.apple.com/en-us/102445).
 4. The installer opens. Follow its screens. When it's done, Fallout: New Vegas is in your Applications folder.
 
 For developers: build the installer with `installer/build.sh` (it writes `installer/build/FNV Mac Installer.app` and
