@@ -198,7 +198,7 @@ This repository holds the port itself. The rest are git submodules, each with it
 | Folder | Repository | License | What it is |
 |---|---|---|---|
 | (this one) | fnv-mac | GPL-3.0-or-later | The game's settings for the runtime, the settings window, game fixes, the build |
-| `framework/` | [Recomp-Framework](https://github.com/bmbowdish/Recomp-Framework), branch `fnv-win32` | MIT | The static recompiler and the runtime |
+| `framework/` | [Recomp-Framework](https://github.com/bmbowdish/Recomp-Framework), branch `main` | MIT | The static recompiler and the runtime |
 | `extension/` | [FNV-Mac-Extension](https://github.com/bmbowdish/FNV-Mac-Extension) | GPL-3.0-or-later | Script extender commands as native code (optional) |
 | `fnv-mac-mod-manager/` | [fnv-mac-mod-manager](https://github.com/bmbowdish/fnv-mac-mod-manager) | GPL-3.0-or-later | FNV Mod Manager, a separate app: installs mods, holds the load order (optional) |
 | `decomp/` | [fnv-decomp-4-mac](https://github.com/bmbowdish/fnv-decomp-4-mac), a fork of [momusdigital/fnv_decomp](https://github.com/momusdigital/fnv_decomp) | CC0 1.0 | The decompilation: the source of the function list (optional) |
