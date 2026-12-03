@@ -29,7 +29,8 @@ on CoreAudio, DirectInput on Cocoa. No emulator, Rosetta or Wine runs with the g
 ## What you need
 
 - An Apple Silicon Mac, macOS 14 or later.
-- Your own copy of the game for PC, version 1.4.0.525, from GOG (the Steam release is untested).
+- Your own copy of the game for PC, version 1.4.0.525, from GOG. The Steam release does not work as it is: its
+  `FalloutNV.exe` is encrypted by Steam's DRM, and the translator cannot read it.
 
 ## Install
 
@@ -75,12 +76,15 @@ Terminal.
 
 ### By hand
 
-You also need the Xcode command line tools, and Python 3 with the packages `capstone` (for the translator) and
-`lief` (for `make app`, which takes the app's icon from the game's executable).
+You also need the Xcode command line tools, Python 3 with the packages `capstone` (for the translator) and
+`lief` (for `make app`, which takes the app's icon from the game's executable), and `meson`, `ninja` and `cmake`
+(for `make boot`, which builds the shader converter's libraries with them): `brew install meson ninja cmake`.
 
 1. Get the game's folder onto the Mac. It is the folder with `FalloutNV.exe` and `Data` in it, from an installed
-   GOG copy (installed on a Windows PC and copied over, or unpacked from the GOG installer on the Mac). The port
-   only reads it; saves and settings are kept elsewhere.
+   GOG copy (installed on a Windows PC and copied over, or unpacked from the GOG installer on the Mac:
+   `brew install innoextract`, then `innoextract --exclude-temp -d "Fallout New Vegas" setup_fallout_new_vegas_*.exe`
+   in the folder with the installer's `.exe` and `.bin` files). The port only reads it; saves and settings are kept
+   elsewhere.
 2. Install the Xcode command line tools (`xcode-select --install`).
 3. Get the code, and set up a Python virtual environment with the two packages the build needs. Use `pip` in the
    environment, not Homebrew: Homebrew's Python refuses `pip install` outside one, and `brew install capstone`
