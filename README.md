@@ -75,8 +75,9 @@ Terminal.
 
 ### By hand
 
-You also need the Xcode command line tools, and Python 3 with the packages `capstone` (for the translator) and
-`lief` (for `make app`, which takes the app's icon from the game's executable).
+You also need the Xcode command line tools, Python 3 with the packages `capstone` (for the translator) and
+`lief` (for `make app`, which takes the app's icon from the game's executable), and `meson`, `ninja` and `cmake`
+(for `make boot`, which builds the shader converter's libraries with them): `brew install meson ninja cmake`.
 
 1. Get the game's folder onto the Mac. It is the folder with `FalloutNV.exe` and `Data` in it, from an installed
    GOG copy (installed on a Windows PC and copied over, or unpacked from the GOG installer on the Mac). The port
