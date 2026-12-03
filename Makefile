@@ -30,6 +30,13 @@ MODULES    = libvorbis.dll@0x20000000 libvorbisfile.dll@0x20200000 binkw32.dll@0
 D3D9_BACKEND = metal
 # no WMV video in FNV (its videos are Bink): no Windows Media reader, no FFmpeg
 WMV = 0
+# the framework's opt-in build and translator behaviours this port uses (framework/win32/win32.mk, sm3msl.mk)
+DISCOVER2 = 1
+CXX_EH = 1
+SHADER_INVARIANCE = 1
+SM3_PP_FULL = 1
+DEV_INFO_PLIST = 1
+METAL_HUD = 1
 
 funcs: $(DECOMP)/build/units.json extra_funcs.txt export_funcs.py
 	python3 export_funcs.py $(DECOMP)/build/units.json funcs.txt extra_funcs.txt
