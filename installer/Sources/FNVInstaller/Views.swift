@@ -329,10 +329,6 @@ struct GameResult: View {
         if let detail {
           Text(detail).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
-        if game.usable && game.steam {
-          Text("This looks like the Steam version. It hasn't been tested; the GOG version is the one known to work.")
-            .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-        }
       }
     }
   }
@@ -341,6 +337,7 @@ struct GameResult: View {
     if game.usable { return "Found it! This is the right version of the game." }
     if game.missing.contains("FalloutNV.exe") { return "That doesn't look like the game folder." }
     if !game.missing.isEmpty { return "This game folder is missing some files." }
+    if game.steam { return "This is the Steam version, which doesn't work." }
     return "This is a different version of the game."
   }
 
@@ -351,6 +348,10 @@ struct GameResult: View {
     }
     if !game.missing.isEmpty {
       return "Missing: \(game.missing.joined(separator: ", ")). Copy the whole game folder again, everything in it."
+    }
+    if game.steam {
+      return "Steam's copy protection scrambles FalloutNV.exe, so it can't be converted. "
+        + "You need the GOG version of the game."
     }
     return "Yours is version \(game.exeVersion ?? "unknown"); this needs \(GameReport.wantedVersion), "
       + "the latest PC version. Update the game in GOG Galaxy, then copy it over again."

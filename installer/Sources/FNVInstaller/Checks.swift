@@ -84,13 +84,14 @@ enum Requirements {
 struct GameReport {
   var exeVersion: String?
   var missing: [String] = []
+  /// The executable is wrapped by Steam's DRM (SteamStub): its code is encrypted, and the translator can't use it.
   var steam = false
 
   static let wantedVersion = "1.4.0.525"
   /// The DLLs the build translates along with the game (the Makefile's MODULES).
   static let dlls = ["libvorbis.dll", "libvorbisfile.dll", "binkw32.dll"]
 
-  var usable: Bool { missing.isEmpty && exeVersion == Self.wantedVersion }
+  var usable: Bool { missing.isEmpty && exeVersion == Self.wantedVersion && !steam }
 
   static func inspect(_ dir: URL) -> GameReport {
     var r = GameReport()
@@ -98,6 +99,7 @@ struct GameReport {
     let exe = dir.appendingPathComponent("FalloutNV.exe")
     if fm.fileExists(atPath: exe.path) {
       r.exeVersion = peFileVersion(exe) ?? "unknown"
+      r.steam = peSectionNames(exe).contains(".bind")
     } else {
       r.missing.append("FalloutNV.exe")
     }
@@ -106,8 +108,22 @@ struct GameReport {
       r.missing.append("Data")
     }
     for dll in dlls where !fm.fileExists(atPath: dir.appendingPathComponent(dll).path) { r.missing.append(dll) }
-    r.steam = fm.fileExists(atPath: dir.appendingPathComponent("steam_api.dll").path)
     return r
+  }
+
+  /// The names of a Windows executable's sections, from its section table. SteamStub adds one called .bind.
+  static func peSectionNames(_ url: URL) -> [String] {
+    guard let data = try? Data(contentsOf: url, options: .alwaysMapped), data.count >= 0x40 else { return [] }
+    func u16(_ at: Int) -> Int { Int(data[data.startIndex + at]) | Int(data[data.startIndex + at + 1]) << 8 }
+    let pe = u16(0x3C) | u16(0x3E) << 16
+    guard pe + 24 <= data.count, data[(data.startIndex + pe)..<(data.startIndex + pe + 4)] == Data("PE\0\0".utf8)
+    else { return [] }
+    let count = u16(pe + 6), table = pe + 24 + u16(pe + 20)
+    guard table + count * 40 <= data.count else { return [] }
+    return (0..<count).map { n in
+      let name = data[(data.startIndex + table + n * 40)..<(data.startIndex + table + n * 40 + 8)]
+      return String(decoding: name.prefix { $0 != 0 }, as: UTF8.self)
+    }
   }
 
   /// The file version in a Windows executable's version resource: the VS_FIXEDFILEINFO block, found by its signature.
