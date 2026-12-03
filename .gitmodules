@@ -1,7 +1,7 @@
 [submodule "framework"]
 	path = framework
 	url = https://github.com/bmbowdish/Recomp-Framework.git
-	branch = fnv-win32
+	branch = main
 [submodule "extension"]
 	path = extension
 	url = https://github.com/bmbowdish/FNV-Mac-Extension.git
