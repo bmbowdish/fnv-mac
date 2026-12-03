@@ -346,6 +346,10 @@ final class Installer: ObservableObject {
         if .venv/bin/python3 -c 'import capstone' 2>/dev/null; then echo 'capstone is installed'; else \(pip) capstone; fi
         if .venv/bin/python3 -c 'import lief' 2>/dev/null; then echo 'lief is installed'; \
         else \(pip) lief || echo 'lief would not install: the icon comes from FalloutNV.ico instead'; fi
+        # make boot builds the shader converter's libraries with these; Homebrew's are used when they're there
+        for tool in meson ninja cmake; do
+          if command -v $tool >/dev/null || [ -x .venv/bin/$tool ]; then echo "$tool is installed"; else \(pip) $tool; fi
+        done
         """
       return await sh(script, step: i)
 
@@ -394,7 +398,8 @@ final class Installer: ObservableObject {
       let cpus = ProcessInfo.processInfo.activeProcessorCount
       var done = 0
       if total > 0 { steps[i].progress = 0 }
-      return await sh("make -j\(cpus) boot", step: i) { line, step in
+      // after the PATH's own, the meson, ninja and cmake the build tools step put in .venv
+      return await sh("PATH=\"$PATH:$PWD/.venv/bin\" make -j\(cpus) boot", step: i) { line, step in
         guard total > 0, line.contains(" -c gen/") || line.contains(" -c modgen/") else { return }
         done += 1
         step.progress = min(Double(done) / Double(total), 1)
