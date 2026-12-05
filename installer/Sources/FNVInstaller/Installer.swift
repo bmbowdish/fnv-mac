@@ -296,14 +296,54 @@ final class Installer: ObservableObject {
           at: codeDir.deletingLastPathComponent(), withIntermediateDirectories: true)
         script += "git clone --progress \(q(Self.repoURL)) \(q(codeDir.path))\n"
       }
+      let existing = isCheckout(codeDir)
       script += "cd \(q(codeDir.path))\n"
       var subs = ["framework", "extension"]
       if buildModManager { subs.append("fnv-mac-mod-manager") }
+      let third = ["third_party/dxvk", "third_party/dxbc-spirv", "third_party/spirv-cross"]
+      // a checkout made before (not the one this app was built in: that one is someone's work) moves up to the newest
+      // main, so installing again brings the fixes (#15 was an old build installed again). Only fast-forwards, and
+      // only a checkout on main with no changes or commits of its own: anything else stays as it is, with a note.
+      if existing && embeddedCheckout == nil {
+        let populatedSubs = subs.filter { populated($0) }
+        let populatedThird = third.filter { populated("framework/" + $0) }
+        script += """
+          update_code() {
+            local branch old new
+            branch=$(git symbolic-ref -q --short HEAD || true)
+            if [ "$branch" != main ]; then
+              echo "Not updating the code: it's on ${branch:-a detached commit}, not main."; return 0
+            fi
+            if [ -n "$(git status --porcelain --untracked-files=no --ignore-submodules=none)" ]; then
+              echo "Not updating the code: it has changes of its own."; return 0
+            fi
+            if ! git fetch --quiet origin main; then
+              echo "Couldn't check for a newer version of the code: building the one that's here."; return 0
+            fi
+            old=$(git rev-parse --short HEAD); new=$(git rev-parse --short FETCH_HEAD)
+            if [ "$old" = "$new" ]; then echo "The code is up to date ($old)."; return 0; fi
+            if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
+              echo "Not updating the code: it has commits of its own."; return 0
+            fi
+            git merge --ff-only --quiet FETCH_HEAD
+            echo "Updated the code from $old to $new."
+
+          """
+        if !populatedSubs.isEmpty {
+          script += "    git -c advice.detachedHead=false submodule update --init --progress "
+            + populatedSubs.map(q).joined(separator: " ") + "\n"
+        }
+        if !populatedThird.isEmpty {
+          script += "    git -C framework -c advice.detachedHead=false submodule update --init --recursive "
+            + "--progress "
+            + populatedThird.map(q).joined(separator: " ") + "\n"
+        }
+        script += "}\nupdate_code\n"
+      }
       // only the parts not checked out yet: a checkout someone works in keeps its submodules as they are
       for sub in subs where !populated(sub) {
         script += "git -c advice.detachedHead=false submodule update --init --progress \(sub)\n"
       }
-      let third = ["third_party/dxvk", "third_party/dxbc-spirv", "third_party/spirv-cross"]
       let missing = third.filter { !populated("framework/" + $0) }
       if !missing.isEmpty {
         script +=
