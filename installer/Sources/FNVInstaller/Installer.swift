@@ -550,6 +550,12 @@ final class Installer: ObservableObject {
     let tools = root + "/framework/win32/tools"
     inputs += ((try? FileManager.default.contentsOfDirectory(atPath: tools)) ?? [])
       .filter { $0.hasSuffix(".py") }.map { tools + "/" + $0 }
+    // the makefiles choose the translator's options (win32.mk: --discover2 for the DLLs, from Recomp-Framework c1a2e77;
+    // a build before it crashed in the intro video, #15). Not local.mk: the installer writes it on every run.
+    inputs += ["Makefile", "extension/fme.mk"].map { root + "/" + $0 }
+    let mk = root + "/framework/win32"
+    inputs += ((try? FileManager.default.contentsOfDirectory(atPath: mk)) ?? [])
+      .filter { $0.hasSuffix(".mk") }.map { mk + "/" + $0 }
     inputs.append(gameDir.appendingPathComponent("FalloutNV.exe").path)
     for dll in GameReport.dlls { inputs.append(gameDir.appendingPathComponent(dll).path) }
     return inputs.allSatisfy { p in mtime(p).map { $0 <= made } ?? true }
