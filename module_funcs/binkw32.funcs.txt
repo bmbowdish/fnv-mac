@@ -1,0 +1,6 @@
+# Extra function starts for binkw32.dll's translation ("ADDR SIZE", size 1: a start only), at its base 0x20400000
+# (Makefile MODULES). Jump targets the translator's discovery misses: the runtime aborts with
+# "[rt] indirect call/jump to unknown address" when the DLL reaches one (issue #15).
+# Seen with binkw32.dll SHA-1 e7a2670c5e61d3645e39e7e9ba779eea743daee7, 338944 bytes (GOG).
+# Reached from F_20416540+0x410 while the intro video (FNVIntro.bik) plays, on New Game.
+20426180 1

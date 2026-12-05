@@ -27,6 +27,8 @@ CODE_PATCH = $(FME_CODE_PATCH)
 # DLLs the game ships, recompiled with it (dependencies first)
 MODULE_DIR = $(GAME_DIR)
 MODULES    = libvorbis.dll@0x20000000 libvorbisfile.dll@0x20200000 binkw32.dll@0x20400000
+# extra function starts per DLL (module_funcs/<dll>.funcs.txt): jump targets the translator's discovery misses
+MODULE_FUNCS_DIR = module_funcs
 D3D9_BACKEND = metal
 # no WMV video in FNV (its videos are Bink): no Windows Media reader, no FFmpeg
 WMV = 0

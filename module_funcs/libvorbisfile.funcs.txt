@@ -1,0 +1,6 @@
+# Extra function starts for libvorbisfile.dll's translation ("ADDR SIZE", size 1: a start only), at its base
+# 0x20200000 (Makefile MODULES). See binkw32.funcs.txt.
+# Issue #15: reported second-hand (a summary of the reporter's log, not the log line itself) as an unknown address
+# reached while Ogg Vorbis audio decodes. Uncomment once an "[rt] indirect call/jump to unknown address 0x20206378"
+# line confirms it.
+# 20206378 1
