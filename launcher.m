@@ -13,7 +13,7 @@
 #include <mach-o/dyld.h>
 #endif
 
-void rt_cocoa_screen_pixels(int *w, int *h);
+void rt_cocoa_screen_pixels_of(const char *name, int *w, int *h);
 
 typedef NSMutableArray<NSString *> Lines;
 
@@ -217,7 +217,8 @@ static void offer_copy_at_start(void) {
 
 @interface FNVLauncher : NSObject
 @property NSWindow *window;
-@property NSPopUpButton *quality, *resolution, *mode, *upscale, *scale, *data;
+@property NSPopUpButton *quality, *resolution, *mode, *monitor, *upscale, *scale, *data;
+@property NSGridRow *monitorRow;   // shown only for fullscreen
 @property NSButton *vsync, *gamemode, *havok, *hud, *show;
 @property Lines *prefs, *ini;
 @property NSString *prefsPath, *iniPath;
@@ -270,6 +271,36 @@ static void offer_copy_at_start(void) {
     self.ini = ini_load(self.iniPath);
     rt_log("[launcher] settings and saves: %s", rt_data_dir);
     [self.saves reload];
+}
+// The resolutions offered: common sizes up to the screen's pixels, and the screen's own. Fullscreen on a chosen monitor:
+// that monitor's (the framework's RT_F_PANEL_MODE runs fullscreen at its panel's pixels); otherwise the largest screen's.
+// The selection is kept when the new list has it, else the screen's own size is picked.
+- (void)fillResolutions:(NSString *)want {
+    BOOL chosen = self.mode.indexOfSelectedItem == 1 && self.monitor.indexOfSelectedItem > 0;
+    int sw = 1920, sh = 1080;
+    rt_cocoa_screen_pixels_of(chosen ? self.monitor.titleOfSelectedItem.UTF8String : NULL, &sw, &sh);
+    static const int list[][2] = {{1280, 720},  {1280, 800},  {1366, 768},  {1440, 900},
+                                  {1600, 900},  {1680, 1050}, {1920, 1080}, {1920, 1200},
+                                  {2560, 1440}, {2560, 1600}, {3840, 2160}};
+    NSMutableArray<NSString *> *res = [NSMutableArray new];
+    for (size_t i = 0; i < sizeof list / sizeof *list; i++)
+        if (list[i][0] <= sw && list[i][1] <= sh)
+            [res addObject:[NSString stringWithFormat:@"%d × %d", list[i][0], list[i][1]]];
+    NSString *native = [NSString stringWithFormat:@"%d × %d", sw, sh];
+    if (![res containsObject:native]) [res addObject:native];
+    if (!want) want = self.resolution.titleOfSelectedItem;
+    [self.resolution removeAllItems];
+    [self.resolution addItemsWithTitles:res];
+    [self.resolution selectItemWithTitle:want && [res containsObject:want] ? want : native];
+}
+- (void)modeChanged:(id)sender {
+    (void)sender;
+    self.monitorRow.hidden = self.mode.indexOfSelectedItem != 1;
+    [self fillResolutions:nil];
+}
+- (void)monitorChanged:(id)sender {
+    (void)sender;
+    [self fillResolutions:nil];
 }
 - (void)play:(id)sender {
     (void)sender;
@@ -820,23 +851,9 @@ int fnv_launcher(void) {
             [L.quality addItemsWithTitles:presets()];
             [L.quality selectItemWithTitle:applied ?: @"High"];
 
-            int sw = 1920, sh = 1080;
-            rt_cocoa_screen_pixels(&sw, &sh);   // real pixels: a Retina display's full resolution
             int cw = [ini_get(prefs, @"Display", @"iSize W") intValue] ?: 1280,
                 ch = [ini_get(prefs, @"Display", @"iSize H") intValue] ?: 720;
-            static const int list[][2] = {{1280, 720},  {1280, 800},  {1366, 768},  {1440, 900},
-                                          {1600, 900},  {1680, 1050}, {1920, 1080}, {1920, 1200},
-                                          {2560, 1440}, {2560, 1600}, {3840, 2160}};
-            NSMutableArray<NSString *> *res = [NSMutableArray new];
-            for (size_t i = 0; i < sizeof list / sizeof *list; i++)
-                if (list[i][0] <= sw && list[i][1] <= sh)
-                    [res addObject:[NSString stringWithFormat:@"%d × %d", list[i][0], list[i][1]]];
-            NSString *native = [NSString stringWithFormat:@"%d × %d", sw, sh],
-                     *curr = [NSString stringWithFormat:@"%d × %d", cw, ch];
-            if (![res containsObject:native]) [res addObject:native];
-            L.resolution = [NSPopUpButton new];
-            [L.resolution addItemsWithTitles:res];
-            [L.resolution selectItemWithTitle:[res containsObject:curr] ? curr : native];
+            L.resolution = [NSPopUpButton new];   // filled once the display mode and monitor are known (fillResolutions)
 
             // upscaling: the 3D scene rendered at a fraction of the resolution and enlarged with MetalFX; the HUD and
             // menus stay at full resolution
@@ -853,6 +870,18 @@ int fnv_launcher(void) {
             L.mode = [NSPopUpButton new];
             [L.mode addItemsWithTitles:@[ @"Windowed", @"Fullscreen" ]];
             [L.mode selectItemAtIndex:[ini_get(prefs, @"Display", @"bFull Screen") intValue] ? 1 : 0];
+            L.mode.target = L;
+            L.mode.action = @selector(modeChanged:);
+            // the monitor fullscreen goes to, by its name in macOS's Displays settings (the framework's RT_DISPLAY)
+            L.monitor = [NSPopUpButton new];
+            [L.monitor addItemWithTitle:@"Automatic (the one in use)"];
+            for (NSScreen *sc in NSScreen.screens) [L.monitor addItemWithTitle:sc.localizedName];
+            NSString *mon = [d stringForKey:@"FNVDisplay"];
+            if (mon.length && [L.monitor itemWithTitle:mon]) [L.monitor selectItemWithTitle:mon];
+            L.monitor.toolTip = @"The monitor the game goes fullscreen on. Automatic: the one you're using when it starts.";
+            L.monitor.target = L;
+            L.monitor.action = @selector(monitorChanged:);
+            [L fillResolutions:[NSString stringWithFormat:@"%d × %d", cw, ch]];
 
             NSString *pi = ini_get(prefs, @"Display", @"iPresentInterval")
                                ?: (ini ? ini_get(ini, @"Display", @"iPresentInterval") : nil);
@@ -873,6 +902,7 @@ int fnv_launcher(void) {
                 @[ label(@"Quality:"), L.quality ],
                 @[ label(@"Resolution:"), L.resolution ],
                 @[ label(@"Display:"), L.mode ],
+                @[ label(@"Monitor:"), L.monitor ],
                 @[ label(@"Upscaling:"), L.upscale ],
                 @[ label(@"Render scale:"), L.scale ],
                 @[ label(@"Settings and saves:"), L.data ],
@@ -883,7 +913,9 @@ int fnv_launcher(void) {
             grid.rowSpacing = 10;
             grid.columnSpacing = 8;
             [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
-            [grid rowAtIndex:6].topPadding = 6;
+            [grid rowAtIndex:7].topPadding = 6;   // the checkboxes
+            L.monitorRow = [grid rowAtIndex:3];
+            L.monitorRow.hidden = L.mode.indexOfSelectedItem != 1;
 
             NSButton *quit = [NSButton buttonWithTitle:@"Quit" target:L action:@selector(quit:)];
             quit.keyEquivalent = @"\033";
@@ -1107,11 +1139,21 @@ int fnv_launcher(void) {
                   forKey:@"FNVUpscaling"];
             [d setObject:L.scale.titleOfSelectedItem forKey:@"FNVRenderScale"];
             if (L.hud) [d setBool:L.hud.state == NSControlStateValueOn forKey:@"FNVMetalHUD"];
+            [d setObject:L.monitor.indexOfSelectedItem > 0 ? L.monitor.titleOfSelectedItem : @"" forKey:@"FNVDisplay"];
             [d setBool:L.show.state == NSControlStateValueOn forKey:@"FNVShowLauncher"];
             rt_log("[launcher] %s x %s, %s, vsync %s", wh[0].UTF8String, wh[1].UTF8String,
                    L.mode.titleOfSelectedItem.UTF8String, disp[@"iPresentInterval"].UTF8String);
         }
         if (![d boolForKey:@"FNVHavokFix"] && !getenv("FNV_FPS_FIX")) setenv("FNV_FPS_FIX", "0", 1);
+        // fullscreen's monitor -> RT_DISPLAY (a variable already set wins); windowed, the window opens where the player is
+        {
+            Lines *p = ini_load([prefs_dir() stringByAppendingPathComponent:@"FalloutPrefs.ini"]);
+            NSString *mon = [d stringForKey:@"FNVDisplay"];
+            if (p && [ini_get(p, @"Display", @"bFull Screen") intValue] && mon.length && !getenv("RT_DISPLAY")) {
+                setenv("RT_DISPLAY", mon.UTF8String, 1);
+                rt_log("[launcher] fullscreen on %s", mon.UTF8String);
+            }
+        }
         // Game Mode off (the default): fullscreen is a window covering the screen, which macOS does not count as a game in
         // full screen, so Game Mode stays off and the frame rate is not held at the display's refresh rate
         if (![d boolForKey:@"FNVGameMode"] && !getenv("RT_BORDERLESS_FULLSCREEN"))
