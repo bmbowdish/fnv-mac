@@ -217,8 +217,9 @@ static void offer_copy_at_start(void) {
 
 @interface FNVLauncher : NSObject
 @property NSWindow *window;
-@property NSPopUpButton *quality, *resolution, *mode, *monitor, *upscale, *scale, *data;
+@property NSPopUpButton *quality, *resolution, *mode, *monitor, *upscale, *sample, *data;
 @property NSGridRow *monitorRow;   // shown only for fullscreen
+@property NSTextField *upInfo;     // the Upscaling tab's summary of what happens to a frame
 @property NSButton *vsync, *gamemode, *havok, *hud, *show;
 @property Lines *prefs, *ini;
 @property NSString *prefsPath, *iniPath;
@@ -292,6 +293,71 @@ static void offer_copy_at_start(void) {
     [self.resolution removeAllItems];
     [self.resolution addItemsWithTitles:res];
     [self.resolution selectItemWithTitle:want && [res containsObject:want] ? want : native];
+    [self fillSamples:0];
+}
+// The sample resolutions offered for the target resolution: the target itself (no upscaling) and the usual upscaler
+// fractions of it, down to the renderer's smallest render scale (0.5). Each item's tag is its percentage. The
+// percentage chosen is kept when the target changes; pct 0: the one selected now.
+static const int sample_pcts[] = {100, 85, 77, 67, 58, 50};
+static NSString *sample_name(int pct) {
+    switch (pct) {
+    case 100: return @"no upscaling";
+    case 77: return @"Ultra Quality";
+    case 67: return @"Quality";
+    case 58: return @"Balanced";
+    case 50: return @"Performance";
+    default: return nil;
+    }
+}
+- (void)fillSamples:(int)pct {
+    if (!pct) pct = self.sample.selectedItem ? (int)self.sample.selectedTag : 67;
+    NSArray<NSString *> *wh = [self.resolution.titleOfSelectedItem componentsSeparatedByString:@" × "];
+    int tw = wh.count == 2 ? wh[0].intValue : 1920, th = wh.count == 2 ? wh[1].intValue : 1080;
+    [self.sample removeAllItems];
+    for (size_t i = 0; i < sizeof sample_pcts / sizeof *sample_pcts; i++) {
+        int p = sample_pcts[i];
+        NSString *n = sample_name(p);
+        NSString *t = [NSString stringWithFormat:@"%ld × %ld   (%d%%%@%@)", lroundf(tw * p / 100.f), lroundf(th * p / 100.f), p,
+                                                 n ? @", " : @"", n ?: @""];
+        [self.sample addItemWithTitle:t];
+        self.sample.lastItem.tag = p;
+    }
+    if (![self.sample selectItemWithTag:pct]) [self.sample selectItemWithTag:67];
+    [self upscaleChanged:nil];
+}
+- (void)resolutionChanged:(id)sender {
+    (void)sender;
+    [self fillSamples:0];
+}
+// what happens to a frame, in a sentence or two: the scene's upscale, then (fullscreen on a screen with more pixels
+// than the target) the whole frame's, at present time (the framework's RT_F_METALFX_PRESENT)
+- (void)upscaleChanged:(id)sender {
+    (void)sender;
+    if (!self.upInfo) return;
+    NSArray<NSString *> *wh = [self.resolution.titleOfSelectedItem componentsSeparatedByString:@" × "];
+    int tw = wh.count == 2 ? wh[0].intValue : 1920, th = wh.count == 2 ? wh[1].intValue : 1080;
+    int pct = (int)self.sample.selectedTag;
+    NSInteger m = self.upscale.indexOfSelectedItem;   // 0 stretching, 1 spatial, 2 temporal
+    self.upscale.enabled = pct < 100;
+    NSString *how = @[ @"stretched (bilinear)", @"enlarged with MetalFX Spatial", @"enlarged with MetalFX Temporal" ][(NSUInteger)m];
+    NSMutableString *s = [NSMutableString new];
+    if (pct < 100)
+        [s appendFormat:@"The 3D scene renders at %ld × %ld and is %@ to %d × %d. The HUD and menus are drawn at %d × %d.",
+                        lroundf(tw * pct / 100.f), lroundf(th * pct / 100.f), how, tw, th, tw, th];
+    else
+        [s appendFormat:@"The game renders everything at %d × %d.", tw, th];
+    if (self.mode.indexOfSelectedItem == 1) {
+        BOOL chosen = self.monitor.indexOfSelectedItem > 0;
+        int sw = 0, sh = 0;
+        rt_cocoa_screen_pixels_of(chosen ? self.monitor.titleOfSelectedItem.UTF8String : NULL, &sw, &sh);
+        double k = MIN((double)sw / tw, (double)sh / th);
+        if (k >= 1.05)
+            [s appendFormat:@" The screen has %d × %d pixels, so the whole frame is then %@ to %ld × %ld. Pick %d × %d as the "
+                            @"target resolution to skip that step.",
+                            sw, sh, m == 0 ? @"stretched" : @"enlarged with MetalFX Spatial", lround(floor(tw * k)),
+                            lround(floor(th * k)), sw, sh];
+    }
+    self.upInfo.stringValue = s;
 }
 - (void)modeChanged:(id)sender {
     (void)sender;
@@ -810,14 +876,22 @@ int fnv_ask_game_dir(char *out, size_t n) {
         }
     }
 }
+// The sample resolution as a percentage of the target's. Settings from before the Upscaling tab: upscaling "Off" was
+// 100%, otherwise the render scale's name.
+static int sample_pct(NSUserDefaults *d) {
+    NSInteger p = [d integerForKey:@"FNVSamplePercent"];
+    if (p >= 50 && p <= 100) return (int)p;
+    if ([[d stringForKey:@"FNVUpscaling"] isEqual:@"Off"]) return 100;
+    NSString *sc = [d stringForKey:@"FNVRenderScale"];
+    return [sc hasPrefix:@"Ultra"] ? 77 : [sc hasPrefix:@"Balanced"] ? 58 : [sc hasPrefix:@"Performance"] ? 50 : 67;
+}
 int fnv_launcher(void) {
     @autoreleasepool {
         NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
         [d registerDefaults:@{
             @"FNVShowLauncher" : @YES,
             @"FNVHavokFix" : @YES,
-            @"FNVUpscaling" : @"Temporal",
-            @"FNVRenderScale" : @"Quality (67%)"
+            @"FNVUpscaling" : @"Temporal"
         }];
         offer_copy_at_start();
         const char *env = getenv("FNV_LAUNCHER");
@@ -853,20 +927,24 @@ int fnv_launcher(void) {
 
             int cw = [ini_get(prefs, @"Display", @"iSize W") intValue] ?: 1280,
                 ch = [ini_get(prefs, @"Display", @"iSize H") intValue] ?: 720;
+            // the Upscaling tab: the target resolution (the game's, the HUD and menus drawn at it), the sample
+            // resolution (the 3D scene's, a fraction of the target) and how the scene is enlarged to the target
             L.resolution = [NSPopUpButton new];   // filled once the display mode and monitor are known (fillResolutions)
-
-            // upscaling: the 3D scene rendered at a fraction of the resolution and enlarged with MetalFX; the HUD and
-            // menus stay at full resolution
+            L.resolution.target = L;
+            L.resolution.action = @selector(resolutionChanged:);
+            L.sample = [NSPopUpButton new];       // filled for the target (fillSamples)
+            L.sample.target = L;
+            L.sample.action = @selector(upscaleChanged:);
             L.upscale = [NSPopUpButton new];
-            [L.upscale addItemsWithTitles:@[ @"Off", @"MetalFX Spatial", @"MetalFX Temporal" ]];
+            [L.upscale addItemsWithTitles:@[ @"Stretching", @"MetalFX Spatial", @"MetalFX Temporal" ]];
             NSString *up = [d stringForKey:@"FNVUpscaling"];
-            [L.upscale selectItemAtIndex:[up isEqual:@"Off"] ? 0 : [up isEqual:@"Spatial"] ? 1 : 2];
-            L.scale = [NSPopUpButton new];
-            [L.scale addItemsWithTitles:@[
-                @"Ultra Quality (77%)", @"Quality (67%)", @"Balanced (58%)", @"Performance (50%)"
-            ]];
-            [L.scale selectItemWithTitle:[d stringForKey:@"FNVRenderScale"]];
-            if (!L.scale.selectedItem) [L.scale selectItemAtIndex:1];
+            [L.upscale selectItemAtIndex:[up isEqual:@"Stretch"] ? 0 : [up isEqual:@"Spatial"] ? 1 : 2];
+            L.upscale.target = L;
+            L.upscale.action = @selector(upscaleChanged:);
+            L.upInfo = [NSTextField wrappingLabelWithString:@""];
+            L.upInfo.font = [NSFont systemFontOfSize:11];
+            L.upInfo.textColor = NSColor.secondaryLabelColor;
+            L.upInfo.preferredMaxLayoutWidth = 520;
             L.mode = [NSPopUpButton new];
             [L.mode addItemsWithTitles:@[ @"Windowed", @"Fullscreen" ]];
             [L.mode selectItemAtIndex:[ini_get(prefs, @"Display", @"bFull Screen") intValue] ? 1 : 0];
@@ -882,6 +960,7 @@ int fnv_launcher(void) {
             L.monitor.target = L;
             L.monitor.action = @selector(monitorChanged:);
             [L fillResolutions:[NSString stringWithFormat:@"%d × %d", cw, ch]];
+            [L fillSamples:sample_pct(d)];
 
             NSString *pi = ini_get(prefs, @"Display", @"iPresentInterval")
                                ?: (ini ? ini_get(ini, @"Display", @"iPresentInterval") : nil);
@@ -900,11 +979,8 @@ int fnv_launcher(void) {
 
             NSGridView *grid = [NSGridView gridViewWithViews:@[
                 @[ label(@"Quality:"), L.quality ],
-                @[ label(@"Resolution:"), L.resolution ],
                 @[ label(@"Display:"), L.mode ],
                 @[ label(@"Monitor:"), L.monitor ],
-                @[ label(@"Upscaling:"), L.upscale ],
-                @[ label(@"Render scale:"), L.scale ],
                 @[ label(@"Settings and saves:"), L.data ],
             ]];
             // the checkboxes, in this order (the HUD only in builds that have it)
@@ -913,8 +989,8 @@ int fnv_launcher(void) {
             grid.rowSpacing = 10;
             grid.columnSpacing = 8;
             [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
-            [grid rowAtIndex:7].topPadding = 6;   // the checkboxes
-            L.monitorRow = [grid rowAtIndex:3];
+            [grid rowAtIndex:4].topPadding = 6;   // the checkboxes
+            L.monitorRow = [grid rowAtIndex:2];
             L.monitorRow.hidden = L.mode.indexOfSelectedItem != 1;
 
             NSButton *quit = [NSButton buttonWithTitle:@"Quit" target:L action:@selector(quit:)];
@@ -943,6 +1019,32 @@ int fnv_launcher(void) {
             settings.spacing = 14;
             settings.edgeInsets = NSEdgeInsetsMake(14, 12, 12, 12);
             fill(spacer, settings, YES);
+
+            // Upscaling
+            NSGridView *ugrid = [NSGridView gridViewWithViews:@[
+                @[ label(@"Target resolution:"), L.resolution ],
+                @[ label(@"Sample resolution:"), L.sample ],
+                @[ label(@"Upscaling method:"), L.upscale ],
+            ]];
+            ugrid.rowSpacing = 10;
+            ugrid.columnSpacing = 8;
+            [ugrid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
+            for (int o = 0; o < 2; o++)
+                [ugrid setContentHuggingPriority:NSLayoutPriorityRequired - 1 forOrientation:(NSLayoutConstraintOrientation)o];
+            NSTextField *unote = [NSTextField
+                wrappingLabelWithString:@"Target: the resolution the game runs at, and the size of its window. Sample: the "
+                                        @"resolution the 3D scene renders at before it's enlarged to the target. A lower sample "
+                                        @"resolution is faster. Temporal upscaling is the sharpest."];
+            unote.font = [NSFont systemFontOfSize:11];
+            unote.textColor = NSColor.secondaryLabelColor;
+            unote.preferredMaxLayoutWidth = 520;
+            NSView *uspacer = [NSView new];
+            NSStackView *upscaling = [NSStackView stackViewWithViews:@[ ugrid, L.upInfo, unote, uspacer ]];
+            upscaling.orientation = NSUserInterfaceLayoutOrientationVertical;
+            upscaling.alignment = NSLayoutAttributeLeading;
+            upscaling.spacing = 14;
+            upscaling.edgeInsets = NSEdgeInsetsMake(14, 12, 12, 12);
+            fill(uspacer, upscaling, YES);
 
             // INI
             FNVIni *inis = [[FNVIni alloc] initWithPrefs:prefs ini:ini];
@@ -1052,7 +1154,8 @@ int fnv_launcher(void) {
             [saves reload];
 
             NSTabView *tabs = [NSTabView new];
-            NSArray *tabViews = @[ settings, savesView, iniView ], *tabNames = @[ @"Settings", @"Saves", @"INI" ];
+            NSArray *tabViews = @[ settings, upscaling, savesView, iniView ],
+                    *tabNames = @[ @"Settings", @"Upscaling", @"Saves", @"INI" ];
             // Each tab's view sits in a container the tab view sizes, pinned to all its edges, so it follows the window
             // (the tab view sizes only the view it holds, by its frame); the tab view is never smaller than the largest
             // tab's contents
@@ -1135,9 +1238,9 @@ int fnv_launcher(void) {
             if (L.ini) ini_save(L.ini, L.iniPath);
             [d setBool:L.havok.state == NSControlStateValueOn forKey:@"FNVHavokFix"];
             [d setBool:L.gamemode.state == NSControlStateValueOn forKey:@"FNVGameMode"];
-            [d setObject:@[ @"Off", @"Spatial", @"Temporal" ][(NSUInteger)L.upscale.indexOfSelectedItem]
+            [d setObject:@[ @"Stretch", @"Spatial", @"Temporal" ][(NSUInteger)L.upscale.indexOfSelectedItem]
                   forKey:@"FNVUpscaling"];
-            [d setObject:L.scale.titleOfSelectedItem forKey:@"FNVRenderScale"];
+            [d setInteger:L.sample.selectedTag forKey:@"FNVSamplePercent"];
             if (L.hud) [d setBool:L.hud.state == NSControlStateValueOn forKey:@"FNVMetalHUD"];
             [d setObject:L.monitor.indexOfSelectedItem > 0 ? L.monitor.titleOfSelectedItem : @"" forKey:@"FNVDisplay"];
             [d setBool:L.show.state == NSControlStateValueOn forKey:@"FNVShowLauncher"];
@@ -1160,16 +1263,17 @@ int fnv_launcher(void) {
             setenv("RT_BORDERLESS_FULLSCREEN", "1", 1);
         // upscaling -> the renderer's settings (variables already set win: testing)
         if (!getenv("RT_RENDER_SCALE")) {
-            NSString *up = [d stringForKey:@"FNVUpscaling"], *sc = [d stringForKey:@"FNVRenderScale"];
-            float k = [sc hasPrefix:@"Ultra"]         ? 0.77f
-                      : [sc hasPrefix:@"Balanced"]    ? 0.58f
-                      : [sc hasPrefix:@"Performance"] ? 0.5f
-                                                      : 0.67f;
+            NSString *up = [d stringForKey:@"FNVUpscaling"];
+            int pct = sample_pct(d);
             char v[16];
-            snprintf(v, sizeof v, "%.2f", [up isEqual:@"Off"] ? 1.0f : k);
+            snprintf(v, sizeof v, "%.4f", pct / 100.0);
             setenv("RT_RENDER_SCALE", v, 1);
-            if ([up isEqual:@"Spatial"] && !getenv("RT_TAA")) setenv("RT_TAA", "0", 1);
-            rt_log("[launcher] upscaling %s, render scale %s", up.UTF8String, v);
+            if (![up isEqual:@"Temporal"] && !getenv("RT_TAA")) setenv("RT_TAA", "0", 1);
+            if ([up isEqual:@"Stretch"]) {   // the scene and the whole frame both stretched, no MetalFX
+                if (!getenv("RT_SCENE_FX")) setenv("RT_SCENE_FX", "0", 1);
+                if (!getenv("RT_METALFX")) setenv("RT_METALFX", "0", 1);
+            }
+            rt_log("[launcher] upscaling %s, sample resolution %d%% (render scale %s)", up.UTF8String, pct, v);
         }
 #if RT_METAL_HUD
         // Metal performance HUD -> RT_METAL_HUD (a variable already set wins). Metal makes the HUD only in a process
