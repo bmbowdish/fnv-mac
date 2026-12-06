@@ -567,7 +567,8 @@ int main(int argc, char **argv) {
                        RT_F_METAL_STATE_CACHE | RT_F_DXVK_DRAWABLE_SIZE | RT_F_PP_FULL | RT_F_COM_DSOUND_DSHOW |
                        RT_F_STEAM_AUTH_TICKET | RT_F_NETWORK | RT_F_CXX_EH | RT_F_WM_CHAR | RT_F_GUEST_MIMALLOC |
                        RT_F_CHDIR_GAME_DIR | RT_F_GUARD_FILE_MODIFY | RT_F_PATH_ABOVE_WINDIR | RT_F_SYSTEM_DLL_HANDLES |
-                       RT_F_STRICT_RESERVE | RT_F_INI_UNQUOTE | RT_F_THREAD_QOS | RT_F_CENTER_WINDOW;
+                       RT_F_STRICT_RESERVE | RT_F_INI_UNQUOTE | RT_F_THREAD_QOS | RT_F_CENTER_WINDOW |
+                       RT_F_PANEL_MODE;
     pick_data_dir();
     rt_log("[fnv] settings and saves: %s", rt_data_dir);
     find_game_dir();
