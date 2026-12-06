@@ -132,9 +132,11 @@ launcher's Options:
 
 - Resolution, windowed or fullscreen, upscaling and VSync. It writes the same INI files the Windows launcher does.
 - **Mods…** opens FNV Mod Manager, which installs mods and holds the load order.
+- **Metal performance HUD** shows the frame rate, frame time, GPU time and memory on the game window.
 - If you've set the window to stay hidden, hold **Option** while the game starts to bring it back.
 
-In game, **Cmd+Shift+U** turns MetalFX upscaling on and off, and **Cmd+Shift+H** shows Metal's performance HUD.
+In game, **Cmd+Shift+U** turns MetalFX upscaling on and off, and **Cmd+Shift+H** shows Metal's performance HUD
+(on macOS 27 only with the setting on, and it can't be hidden then).
 
 ## Known limitations
 
