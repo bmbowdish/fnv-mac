@@ -620,3 +620,26 @@ int main(int argc, char **argv) {
     rt_run();
     return 0;
 }
+
+// Quitting: WinMain's loop has ended (0x86b66e) and the shutdown that follows tears the game down in an order that
+// can crash (the audio system goes before the world, whose actors still play sounds), and only near its end writes
+// the settings: the controls in OSGlobals' destructor (OSInputGlobals 0xa22e10) and FalloutPrefs.ini
+// (INIPrefSettingCollection 0x5e01b0). Both are written here first, so a crash later in the shutdown loses nothing;
+// the shutdown writes them again, unchanged.
+void fnv_save_settings_early(CPU *c) {
+    uint32_t ecx = c->ecx, eax = c->eax, edx = c->edx;
+    uint32_t input = guest_call(c, 0x7fdf30u, 0, NULL);   // OSInputGlobals
+    if (input) {
+        c->ecx = input;
+        guest_call(c, 0xa22e10u, 0, NULL);
+    }
+    uint32_t prefs = guest_call(c, 0x4de490u, 0, NULL);   // INIPrefSettingCollection
+    if (prefs) {
+        // as at 0x86b93b: the argument is the collection's +4 base (F_717e50); it pops 8 bytes
+        uint32_t a[2] = { prefs + 4, 0 };
+        c->ecx = prefs;
+        guest_call(c, 0x5e01b0u, 2, a);
+    }
+    c->ecx = ecx, c->eax = eax, c->edx = edx;
+    rt_log("[fnv] quitting: settings saved before the shutdown");
+}

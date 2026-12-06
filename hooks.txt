@@ -11,3 +11,5 @@ b010bc int fnv_short_sleep_on(void); if (fnv_short_sleep_on() && rd32(R_esp) > 1
 b01123 int fnv_short_sleep_on(void); if (fnv_short_sleep_on() && rd32(R_esp) > 1) wr32(R_esp, 1);
 b01197 int fnv_short_sleep_on(void); if (fnv_short_sleep_on() && rd32(R_esp) > 1) wr32(R_esp, 1);
 c3e107 int fnv_short_sleep_on(void); if (fnv_short_sleep_on() && rd32(R_esp) > 1) wr32(R_esp, 1);
+# WinMain, the loop ended (0x86b66e): the settings written before the shutdown that follows (game.c)
+86b66e { uint32_t e_ = c->esp, b_ = c->ebp; c->esp = R_esp; c->ebp = R_ebp; void fnv_save_settings_early(CPU *); fnv_save_settings_early(c); c->esp = e_; c->ebp = b_; }
