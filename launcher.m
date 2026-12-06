@@ -876,12 +876,10 @@ int fnv_launcher(void) {
                 @[ label(@"Upscaling:"), L.upscale ],
                 @[ label(@"Render scale:"), L.scale ],
                 @[ label(@"Settings and saves:"), L.data ],
-                @[ NSGridCell.emptyContentView, L.vsync ],
-                @[ NSGridCell.emptyContentView, L.gamemode ],
-                @[ NSGridCell.emptyContentView, L.havok ],
             ]];
-            if (L.hud) [grid addRowWithViews:@[ NSGridCell.emptyContentView, L.hud ]];
-            [grid addRowWithViews:@[ NSGridCell.emptyContentView, L.show ]];
+            // the checkboxes, in this order (the HUD only in builds that have it)
+            for (NSButton *b in @[ L.gamemode, L.vsync, L.hud ?: (id)NSNull.null, L.havok, L.show ])
+                if (b != (id)NSNull.null) [grid addRowWithViews:@[ NSGridCell.emptyContentView, b ]];
             grid.rowSpacing = 10;
             grid.columnSpacing = 8;
             [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
