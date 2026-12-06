@@ -556,10 +556,14 @@ int main(int argc, char **argv) {
     rt_game.image = "orig.exe";
     rt_game.steam_app_id = 0;   // GOG build: GalaxyWrp's steam_api exports run offline
     // the framework's win32 behaviours that are opt-in (framework/win32/runtime/rt32.h): this port was built with
-    // every one of them on, so it takes them all
+    // every one of them on, so it takes them all, but RT_F_METAL_2_FRAMES. That limit counts command buffers, and
+    // FNV commits about three a frame (occlusion query batches are submitted early), so with two the CPU waited
+    // ~2.5 ms for the GPU in the middle of every frame. Three (the framework's default) still keeps the CPU about a
+    // frame ahead at most: 116 -> 148 fps in the Mojave test scene (RT_METAL_TIMING=1). RT_METAL_FRAMES=2 is the old
+    // behaviour. Claude Opus 5.5 - 2026-12-06
     rt_game.features = RT_F_THREAD_MSGQ | RT_F_KEEP_CAPTURE | RT_F_MOUSE_GRAB | RT_F_MOUSE_PIXEL_DELTAS |
                        RT_F_WHEEL_NOTCHES | RT_F_NO_DEACTIVATE | RT_F_BRING_FORWARD | RT_F_NO_APP_NAP | RT_F_METAL_HUD |
-                       RT_F_SRGB_LAYER | RT_F_METALFX_PRESENT | RT_F_METAL_2_FRAMES | RT_F_METAL_PIPELINE_ARCHIVE |
+                       RT_F_SRGB_LAYER | RT_F_METALFX_PRESENT | RT_F_METAL_PIPELINE_ARCHIVE |
                        RT_F_METAL_STATE_CACHE | RT_F_DXVK_DRAWABLE_SIZE | RT_F_PP_FULL | RT_F_COM_DSOUND_DSHOW |
                        RT_F_STEAM_AUTH_TICKET | RT_F_NETWORK | RT_F_CXX_EH | RT_F_WM_CHAR | RT_F_GUEST_MIMALLOC |
                        RT_F_CHDIR_GAME_DIR | RT_F_GUARD_FILE_MODIFY | RT_F_PATH_ABOVE_WINDIR | RT_F_SYSTEM_DLL_HANDLES |
