@@ -301,10 +301,28 @@ final class Installer: ObservableObject {
       var subs = ["framework", "extension"]
       if buildModManager { subs.append("fnv-mac-mod-manager") }
       let third = ["third_party/dxvk", "third_party/dxbc-spirv", "third_party/spirv-cross"]
-      // a checkout made before (not the one this app was built in: that one is someone's work) moves up to the newest
-      // main, so installing again brings the fixes (#15 was an old build installed again). Only fast-forwards, and
-      // only a checkout on main with no changes or commits of its own: anything else stays as it is, with a note.
       if existing && embeddedCheckout == nil {
+        // an install stopped while git was checking out leaves a submodule cloned but with its files gone, sometimes
+        // not even at the pinned commit: submodule update sees nothing to do and the build can't find them (d3d9.h).
+        // A submodule missing files is checked out again at its pinned commit (--force: even when it is there
+        // already); the port itself just gets its missing files back.
+        script += #"""
+          n=$(git diff HEAD --name-only --diff-filter=D | wc -l | tr -d " ")
+          if [ "$n" != 0 ]; then
+            echo "Putting back $n missing files in the port"
+            git diff HEAD -z --name-only --diff-filter=D | xargs -0 git checkout HEAD --
+          fi
+          git submodule foreach --quiet --recursive '
+            n=$(git diff HEAD --name-only --diff-filter=D | wc -l | tr -d " ")
+            if [ "$n" != 0 ]; then
+              echo "Putting back $n missing files in $displaypath"
+              git -C "$toplevel" -c advice.detachedHead=false submodule update --init --recursive --force -- "$sm_path"
+            fi'
+
+          """#
+        // a checkout made before (not the one this app was built in: that one is someone's work) moves up to the newest
+        // main, so installing again brings the fixes (#15 was an old build installed again). Only fast-forwards, and
+        // only a checkout on main with no changes or commits of its own: anything else stays as it is, with a note.
         let populatedSubs = subs.filter { populated($0) }
         let populatedThird = third.filter { populated("framework/" + $0) }
         script += """
