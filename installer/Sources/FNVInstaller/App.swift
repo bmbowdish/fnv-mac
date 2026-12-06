@@ -47,6 +47,14 @@ struct FNVInstallerApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
   @StateObject private var installer = Installer()
 
+  init() {
+    // build.sh: FNV Mac Installer --render-icon <file.png> writes the app's icon and quits
+    let args = CommandLine.arguments
+    if let i = args.firstIndex(of: "--render-icon"), i + 1 < args.count {
+      exit(BoxIcon.render(to: args[i + 1]) ? 0 : 1)
+    }
+  }
+
   var body: some Scene {
     Window("Fallout: New Vegas for Mac", id: "main") {
       ContentView()

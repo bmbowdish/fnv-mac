@@ -10,11 +10,9 @@ APP="build/FNV Mac Installer.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/FNVInstaller "$APP/Contents/MacOS/FNV Mac Installer"
-# The logo (Resources/Logo.png) is the sidebar's picture and, inset to the 824 px of Apple's 1024 icon grid, the icon
-cp Resources/Logo.png "$APP/Contents/Resources/Logo.png"
+# The icon: the app draws it (Icon.swift) into a 1024 x 1024 picture, made into the .icns here
 ICON_KEY=""
-if sips -z 824 824 Resources/Logo.png --out build/AppIcon.png >/dev/null \
-  && sips --padToHeightWidth 1024 1024 build/AppIcon.png >/dev/null; then
+if "$APP/Contents/MacOS/FNV Mac Installer" --render-icon build/AppIcon.png; then
   SET="build/AppIcon.iconset"; rm -rf "$SET"; mkdir -p "$SET"
   for s in 16 32 128 256 512; do
     sips -z $s $s build/AppIcon.png --out "$SET/icon_${s}x${s}.png" >/dev/null
