@@ -8,6 +8,10 @@
 // FNV_LAUNCHER=1 always shows it.
 #import <AppKit/AppKit.h>
 #include "rt32.h"
+#if RT_METAL_HUD
+#include <crt_externs.h>
+#include <mach-o/dyld.h>
+#endif
 
 void rt_cocoa_screen_pixels(int *w, int *h);
 
@@ -214,7 +218,7 @@ static void offer_copy_at_start(void) {
 @interface FNVLauncher : NSObject
 @property NSWindow *window;
 @property NSPopUpButton *quality, *resolution, *mode, *upscale, *scale, *data;
-@property NSButton *vsync, *gamemode, *havok, *show;
+@property NSButton *vsync, *gamemode, *havok, *hud, *show;
 @property Lines *prefs, *ini;
 @property NSString *prefsPath, *iniPath;
 @property BOOL fresh;   // settings moved to an empty folder: the quality preset is applied again
@@ -858,6 +862,10 @@ int fnv_launcher(void) {
                       [d boolForKey:@"FNVGameMode"]);
             L.havok = check(@"High frame rate fixes (game clock and Havok physics above 60 fps)",
                             [d boolForKey:@"FNVHavokFix"]);
+#if RT_METAL_HUD
+            L.hud = check(@"Metal performance HUD (frame rate, frame time, GPU time and memory on the game window)",
+                          [d boolForKey:@"FNVMetalHUD"]);
+#endif
             L.show = check(@"Show this window at startup (otherwise hold Option while launching)",
                            [d boolForKey:@"FNVShowLauncher"]);
 
@@ -871,8 +879,9 @@ int fnv_launcher(void) {
                 @[ NSGridCell.emptyContentView, L.vsync ],
                 @[ NSGridCell.emptyContentView, L.gamemode ],
                 @[ NSGridCell.emptyContentView, L.havok ],
-                @[ NSGridCell.emptyContentView, L.show ],
             ]];
+            if (L.hud) [grid addRowWithViews:@[ NSGridCell.emptyContentView, L.hud ]];
+            [grid addRowWithViews:@[ NSGridCell.emptyContentView, L.show ]];
             grid.rowSpacing = 10;
             grid.columnSpacing = 8;
             [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
@@ -1099,6 +1108,7 @@ int fnv_launcher(void) {
             [d setObject:@[ @"Off", @"Spatial", @"Temporal" ][(NSUInteger)L.upscale.indexOfSelectedItem]
                   forKey:@"FNVUpscaling"];
             [d setObject:L.scale.titleOfSelectedItem forKey:@"FNVRenderScale"];
+            if (L.hud) [d setBool:L.hud.state == NSControlStateValueOn forKey:@"FNVMetalHUD"];
             [d setBool:L.show.state == NSControlStateValueOn forKey:@"FNVShowLauncher"];
             rt_log("[launcher] %s x %s, %s, vsync %s", wh[0].UTF8String, wh[1].UTF8String,
                    L.mode.titleOfSelectedItem.UTF8String, disp[@"iPresentInterval"].UTF8String);
@@ -1121,6 +1131,30 @@ int fnv_launcher(void) {
             if ([up isEqual:@"Spatial"] && !getenv("RT_TAA")) setenv("RT_TAA", "0", 1);
             rt_log("[launcher] upscaling %s, render scale %s", up.UTF8String, v);
         }
+#if RT_METAL_HUD
+        // Metal performance HUD -> RT_METAL_HUD (a variable already set wins). Metal makes the HUD only in a process
+        // started with MTL_HUD_ENABLED=1, which the framework's start-up relaunch (cocoa32.m hud_env) sets everywhere
+        // but macOS 27, where it relaunches only when RT_METAL_HUD was set from the start. Without it, the game starts
+        // itself again here with both set and this window skipped; the settings above are already saved. The renderer
+        // has not started yet (mtlr_init comes after this).
+        if ([d boolForKey:@"FNVMetalHUD"] && !getenv("RT_METAL_HUD") && !getenv("RT_NO_METAL_HUD")) {
+            setenv("RT_METAL_HUD", "1", 1);
+            rt_log("[launcher] Metal HUD on");
+            if (!getenv("MTL_HUD_ENABLED")) {
+                char path[4096];
+                uint32_t n = sizeof path;
+                if (_NSGetExecutablePath(path, &n) == 0) {
+                    [d synchronize];
+                    setenv("MTL_HUD_ENABLED", "1", 1);
+                    setenv("FNV_LAUNCHER", "0", 1);
+                    rt_log("[launcher] starting again with MTL_HUD_ENABLED=1");
+                    execv(path, *_NSGetArgv());   // returns only on failure: carry on without the HUD
+                    unsetenv("MTL_HUD_ENABLED");
+                    unsetenv("FNV_LAUNCHER");
+                }
+            }
+        }
+#endif
         return 1;
     }
 }
