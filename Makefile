@@ -15,7 +15,7 @@ APP_FILE  = Fallout New Vegas
 BUNDLE_ID = com.bmbowdish.fnv-recomp
 # the script extension (extension/, its own repository and license) is built in when it is checked out
 -include extension/fme.mk
-GAME_SRC  = game.c launcher.m fastload.c $(FME_SRC)
+GAME_SRC  = game.c launcher.m fastload.c input_control.c $(FME_SRC)
 NATIVE    = native.txt
 PATCHES   = patches.txt
 # exact function starts for the translator: the decompilation's function list (decomp/build/units.json) plus
